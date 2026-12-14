@@ -70,7 +70,9 @@ def verify() -> None:
             current[json.loads(line)["claim_id"]] = claim_hash(line)
     changed = [cid for cid, digest in sealed.items() if current.get(cid) != digest]
     if changed:
-        raise SystemExit(f"{len(changed)} sealed test claims differ from the manifest: {changed[:5]}")
+        raise SystemExit(
+            f"{len(changed)} sealed test claims differ from the manifest: {changed[:5]}"
+        )
     print(f"OK: all {len(sealed)} sealed test claims match the manifest")
 
 
@@ -79,16 +81,21 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=52)
     parser.add_argument("--n-test", type=int, default=40)
     parser.add_argument("--force", action="store_true", help="overwrite an existing manifest")
-    parser.add_argument("--verify", action="store_true",
-                        help="check regenerated test claims against the committed manifest")
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="check regenerated test claims against the committed manifest",
+    )
     args = parser.parse_args()
 
     if args.verify:
         verify()
         return
     if MANIFEST.exists() and not args.force:
-        raise SystemExit(f"{MANIFEST.relative_to(ROOT)} exists: the test set is already sealed. "
-                         "Use --force only if no modelling has happened yet.")
+        raise SystemExit(
+            f"{MANIFEST.relative_to(ROOT)} exists: the test set is already sealed. "
+            "Use --force only if no modelling has happened yet."
+        )
 
     with open(RAW / "labels_all.csv", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))

@@ -66,14 +66,31 @@ CITIES = {
     "Kochi": ("32", "Kochi Airport Arrivals", "Ernakulam Junction"),
 }
 MEAL_VENDORS = [
-    "Sri Ganesh Bhavan", "Spice Route Kitchen", "Green Leaf Veg Restaurant", "Annam Tiffin Centre",
-    "Kaveri Mess", "Coastal Curry House", "Urban Tandoor", "Brew and Bite Cafe", "Royal Biryani Point",
+    "Sri Ganesh Bhavan",
+    "Spice Route Kitchen",
+    "Green Leaf Veg Restaurant",
+    "Annam Tiffin Centre",
+    "Kaveri Mess",
+    "Coastal Curry House",
+    "Urban Tandoor",
+    "Brew and Bite Cafe",
+    "Royal Biryani Point",
     "Malgudi Meals",
 ]
-CAB_VENDORS = ["CityRide Cabs", "QuickGo Taxi", "MetroCab Services", "SafeRide Travels", "Nila Call Taxi"]
+CAB_VENDORS = [
+    "CityRide Cabs",
+    "QuickGo Taxi",
+    "MetroCab Services",
+    "SafeRide Travels",
+    "Nila Call Taxi",
+]
 HOTEL_VENDORS = [
-    "Hotel Sapphire Inn", "Lotus Residency", "Grand Orchid Suites", "Hotel Silverline",
-    "Palm Grove Business Hotel", "Lakeview Comfort Stay",
+    "Hotel Sapphire Inn",
+    "Lotus Residency",
+    "Grand Orchid Suites",
+    "Hotel Silverline",
+    "Palm Grove Business Hotel",
+    "Lakeview Comfort Stay",
 ]
 TRAIN_VENDOR = "RailConnect e-Ticket"
 OTHER_VENDORS = [
@@ -82,14 +99,35 @@ OTHER_VENDORS = [
     ("Funzone Cinemas", ["Movie ticket x2", "Popcorn combo"]),
 ]
 FOOD_ITEMS = [
-    "Masala dosa", "Idli vada", "Veg meals", "Chicken biryani", "Paneer butter masala", "Butter naan x2",
-    "Filter coffee", "Fresh lime soda", "Curd rice", "Parotta x2", "Veg pulao", "Gobi manchurian",
+    "Masala dosa",
+    "Idli vada",
+    "Veg meals",
+    "Chicken biryani",
+    "Paneer butter masala",
+    "Butter naan x2",
+    "Filter coffee",
+    "Fresh lime soda",
+    "Curd rice",
+    "Parotta x2",
+    "Veg pulao",
+    "Gobi manchurian",
 ]
 ALCOHOL_ITEMS = ["Beer 650ml", "Red wine glass", "Whisky 60ml", "Cocktail - mojito"]
-LOCAL_PLACES = ["Tidel Park", "Guindy Industrial Estate", "Client office, MG Road", "City Mall", "Tech Park Gate 3"]
+LOCAL_PLACES = [
+    "Tidel Park",
+    "Guindy Industrial Estate",
+    "Client office, MG Road",
+    "City Mall",
+    "Tech Park Gate 3",
+]
 TRIP_PURPOSES = [
-    "Client visit", "Vendor audit", "Implementation support", "Training workshop",
-    "Quarterly review meeting", "Hospital onboarding", "Sales demo",
+    "Client visit",
+    "Vendor audit",
+    "Implementation support",
+    "Training workshop",
+    "Quarterly review meeting",
+    "Hospital onboarding",
+    "Sales demo",
 ]
 
 # Scenario weights. "clean" claims follow every rule; the rest break one on purpose.
@@ -139,7 +177,10 @@ class Generator:
     def gstin(self, state: str) -> str:
         letters = "".join(self.rng.choice(string.ascii_uppercase) for _ in range(5))
         digits = "".join(self.rng.choice(string.digits) for _ in range(4))
-        return f"{state}{letters}{digits}{self.rng.choice(string.ascii_uppercase)}{self.rng.choice('123456789')}Z{self.rng.choice(string.digits + string.ascii_uppercase)}"
+        entity = self.rng.choice(string.ascii_uppercase)
+        number = self.rng.choice("123456789")
+        check = self.rng.choice(string.digits + string.ascii_uppercase)
+        return f"{state}{letters}{digits}{entity}{number}Z{check}"
 
     def malformed_gstin(self, state: str) -> str:
         good = self.gstin(state)
@@ -162,10 +203,16 @@ class Generator:
         ]
 
     def add_history(self, employee_id, claim_date, vendor, bill_number, amount, category):
-        self.history_rows.append({
-            "employee_id": employee_id, "claim_date": claim_date.isoformat(), "vendor": vendor,
-            "bill_number": bill_number, "amount": str(amount), "category": category,
-        })
+        self.history_rows.append(
+            {
+                "employee_id": employee_id,
+                "claim_date": claim_date.isoformat(),
+                "vendor": vendor,
+                "bill_number": bill_number,
+                "amount": str(amount),
+                "category": category,
+            }
+        )
         self.history.add(employee_id, claim_date, vendor, bill_number, amount, category)
 
     def make_history(self, employees: list[dict]) -> None:
@@ -176,14 +223,20 @@ class Generator:
             day = HISTORY_START + timedelta(days=self.rng.randint(0, span))
             category = self.rng.choice(categories)
             if category == "meal":
-                vendor, amount, prefix = self.rng.choice(MEAL_VENDORS), self.money(90, 450, True), "M"
+                vendor, amount, prefix = (
+                    self.rng.choice(MEAL_VENDORS),
+                    self.money(90, 450, True),
+                    "M",
+                )
             elif category == "cab":
                 vendor, amount, prefix = self.rng.choice(CAB_VENDORS), self.money(150, 1400), "CB"
             elif category == "hotel":
                 vendor, amount, prefix = self.rng.choice(HOTEL_VENDORS), self.money(1800, 7800), "H"
             else:
                 vendor, amount, prefix = TRAIN_VENDOR, self.money(400, 3800), "PNR"
-            self.add_history(emp["employee_id"], day, vendor, self.bill_number(prefix), amount, category)
+            self.add_history(
+                emp["employee_id"], day, vendor, self.bill_number(prefix), amount, category
+            )
 
     # ----- a clean trip ------------------------------------------------------------
 
@@ -203,8 +256,12 @@ class Generator:
         state = CITIES[city][0]
         items = self.rng.sample(FOOD_ITEMS, self.rng.randint(1, 3))
         return BillFacts(
-            bill_id=self.next_bill_id(), category="meal", vendor=self.rng.choice(MEAL_VENDORS),
-            bill_number=self.bill_number("M"), bill_date=day, amount=amount,
+            bill_id=self.next_bill_id(),
+            category="meal",
+            vendor=self.rng.choice(MEAL_VENDORS),
+            bill_number=self.bill_number("M"),
+            bill_date=day,
+            amount=amount,
             gstin=self.gstin(state) if (amount >= 1000 or self.rng.random() < 0.6) else None,
             bill_time=time(self.rng.choice([8, 13, 14, 20, 21]), self.rng.choice([0, 15, 30, 45])),
             line_items=items,
@@ -221,29 +278,52 @@ class Generator:
             start = time(self.rng.choice([21, 21, 22, 23]), self.rng.choice([5, 20, 35, 50]))
         amount = self.money(180, 1300)
         return BillFacts(
-            bill_id=self.next_bill_id(), category="cab", vendor=self.rng.choice(CAB_VENDORS),
-            bill_number=self.bill_number("CB"), bill_date=day, amount=amount,
-            gstin=self.gstin(CITIES[city][0]) if (amount >= 1000 or self.rng.random() < 0.5) else None,
-            bill_time=start, pickup=pickup, drop=drop,
+            bill_id=self.next_bill_id(),
+            category="cab",
+            vendor=self.rng.choice(CAB_VENDORS),
+            bill_number=self.bill_number("CB"),
+            bill_date=day,
+            amount=amount,
+            gstin=self.gstin(CITIES[city][0])
+            if (amount >= 1000 or self.rng.random() < 0.5)
+            else None,
+            bill_time=start,
+            pickup=pickup,
+            drop=drop,
         )
 
     def hotel_bill(self, city: str, start: date, end: date) -> BillFacts:
         nights = (end - start).days
         per_night = self.money(1800, 3900)
         return BillFacts(
-            bill_id=self.next_bill_id(), category="hotel", vendor=self.rng.choice(HOTEL_VENDORS),
-            bill_number=self.bill_number("H"), bill_date=end, amount=per_night * nights,
-            gstin=self.gstin(CITIES[city][0]), nights=nights,
+            bill_id=self.next_bill_id(),
+            category="hotel",
+            vendor=self.rng.choice(HOTEL_VENDORS),
+            bill_number=self.bill_number("H"),
+            bill_date=end,
+            amount=per_night * nights,
+            gstin=self.gstin(CITIES[city][0]),
+            nights=nights,
         )
 
     def train_bill(self, grade: str, day: date) -> BillFacts:
         allowed = [c for c, rank in TRAIN_CLASS_RANK.items() if rank <= MAX_TRAIN_RANK[grade]]
         travel_class = self.rng.choice(allowed)
-        fare = {"SL": (350, 700), "CC": (600, 1200), "3A": (900, 1800), "2A": (1400, 2600), "1A": (2400, 3900)}
+        fare = {
+            "SL": (350, 700),
+            "CC": (600, 1200),
+            "3A": (900, 1800),
+            "2A": (1400, 2600),
+            "1A": (2400, 3900),
+        }
         amount = self.money(*fare[travel_class])
         return BillFacts(
-            bill_id=self.next_bill_id(), category="train", vendor=TRAIN_VENDOR,
-            bill_number=f"PNR-{self.rng.randint(1000000000, 9999999999)}", bill_date=day, amount=amount,
+            bill_id=self.next_bill_id(),
+            category="train",
+            vendor=TRAIN_VENDOR,
+            bill_number=f"PNR-{self.rng.randint(1000000000, 9999999999)}",
+            bill_date=day,
+            amount=amount,
             gstin=self.gstin("07") if (amount >= 1000 or self.rng.random() < 0.5) else None,
             travel_class=travel_class,
         )
@@ -257,7 +337,9 @@ class Generator:
         if end > start:
             bills.append(self.hotel_bill(city, start, end))
         for _ in range(self.rng.randint(1, 2)):
-            bills.append(self.cab_bill(city, start + timedelta(days=self.rng.randint(0, (end - start).days))))
+            bills.append(
+                self.cab_bill(city, start + timedelta(days=self.rng.randint(0, (end - start).days)))
+            )
         cap = int(MEAL_CAP[emp["grade"]])
         meal_days = self.rng.sample(
             [start + timedelta(days=d) for d in range((end - start).days + 1)],
@@ -268,10 +350,14 @@ class Generator:
                 break
             bills.append(self.meal_bill(city, day, self.money(120, cap - 150, True)))
         claim = ClaimFacts(
-            claim_id=claim_id, employee_id=emp["employee_id"], grade=emp["grade"],
-            travel_start=start, travel_end=end,
+            claim_id=claim_id,
+            employee_id=emp["employee_id"],
+            grade=emp["grade"],
+            travel_start=start,
+            travel_end=end,
             submitted_on=end + timedelta(days=self.rng.randint(1, 20)),
-            prior_approval_id=None, bills=bills,
+            prior_approval_id=None,
+            bills=bills,
         )
         return claim, city
 
@@ -323,10 +409,19 @@ class Generator:
                 cab.amount, cab.gstin = Decimal("999.00"), None
         elif scenario == "dup_in_claim":
             original = rng.choice(claim.bills)
-            claim.bills.append(replace(original, bill_id=self.next_bill_id(), line_items=list(original.line_items)))
+            claim.bills.append(
+                replace(original, bill_id=self.next_bill_id(), line_items=list(original.line_items))
+            )
         elif scenario == "dup_history":
             bill = rng.choice(claim.bills)
-            self.add_history(claim.employee_id, bill.bill_date, bill.vendor, bill.bill_number, bill.amount, bill.category)
+            self.add_history(
+                claim.employee_id,
+                bill.bill_date,
+                bill.vendor,
+                bill.bill_number,
+                bill.amount,
+                bill.category,
+            )
         elif scenario == "missing_field":
             bill = rng.choice(claim.bills)
             what = rng.choice(["vendor", "date", "amount"])
@@ -346,18 +441,29 @@ class Generator:
         elif scenario == "date_outside_trip":
             bill = rng.choice(claim.bills)
             shift = rng.choice([-1, 1]) * rng.randint(2, 6)
-            bill.bill_date = (claim.travel_start if shift < 0 else claim.travel_end) + timedelta(days=shift)
+            bill.bill_date = (claim.travel_start if shift < 0 else claim.travel_end) + timedelta(
+                days=shift
+            )
         elif scenario == "late_submission":
             claim.submitted_on = claim.travel_end + timedelta(days=rng.randint(31, 60))
         elif scenario == "meal_cap":
             cap = MEAL_CAP[claim.grade]
             first = self.money(int(cap) // 2, int(cap) - 100)
             claim.bills.append(self.meal_bill(city, claim.travel_end, first))
-            claim.bills.append(self.meal_bill(city, claim.travel_end, cap - first + self.money(20, 400)))
+            claim.bills.append(
+                self.meal_bill(city, claim.travel_end, cap - first + self.money(20, 400))
+            )
         elif scenario == "meal_cap_history":
             meal = self.ensure(claim, city, "meal")
             past = MEAL_CAP[claim.grade] - meal.amount + self.money(30, 300)
-            self.add_history(claim.employee_id, meal.bill_date, rng.choice(MEAL_VENDORS), self.bill_number("M"), past, "meal")
+            self.add_history(
+                claim.employee_id,
+                meal.bill_date,
+                rng.choice(MEAL_VENDORS),
+                self.bill_number("M"),
+                past,
+                "meal",
+            )
         elif scenario == "alcohol":
             self.ensure(claim, city, "meal").line_items.append(rng.choice(ALCOHOL_ITEMS))
         elif scenario == "cab_daytime":
@@ -383,14 +489,30 @@ class Generator:
         elif scenario == "other_expense":
             vendor, items = rng.choice(OTHER_VENDORS)
             amount = self.money(300, 1800)
-            claim.bills.append(BillFacts(
-                bill_id=self.next_bill_id(), category="other", vendor=vendor,
-                bill_number=self.bill_number("R"), bill_date=claim.travel_start, amount=amount,
-                gstin=self.gstin(state), line_items=list(items),
-            ))
+            claim.bills.append(
+                BillFacts(
+                    bill_id=self.next_bill_id(),
+                    category="other",
+                    vendor=vendor,
+                    bill_number=self.bill_number("R"),
+                    bill_date=claim.travel_start,
+                    amount=amount,
+                    gstin=self.gstin(state),
+                    line_items=list(items),
+                )
+            )
         elif scenario == "combo":
-            breakers = ["missing_field", "gst_missing", "alcohol", "cab_daytime", "hotel_no_approval",
-                        "late_submission", "train_class", "dup_in_claim", "unclear_total"]
+            breakers = [
+                "missing_field",
+                "gst_missing",
+                "alcohol",
+                "cab_daytime",
+                "hotel_no_approval",
+                "late_submission",
+                "train_class",
+                "dup_in_claim",
+                "unclear_total",
+            ]
             if claim.grade == "G4":
                 breakers.remove("train_class")
             for name in rng.sample(breakers, 2):
@@ -399,7 +521,9 @@ class Generator:
     # ----- rendering ---------------------------------------------------------------
 
     def fmt_date(self, d: date) -> str:
-        return self.rng.choice([d.strftime("%d/%m/%Y"), d.isoformat(), d.strftime("%d %b %Y"), d.strftime("%d-%m-%y")])
+        return self.rng.choice(
+            [d.strftime("%d/%m/%Y"), d.isoformat(), d.strftime("%d %b %Y"), d.strftime("%d-%m-%y")]
+        )
 
     def fmt_amount(self, a: Decimal) -> str:
         whole = f"{a:,.2f}"
@@ -412,11 +536,16 @@ class Generator:
             if self.rng.random() < 0.5:
                 garbled = f"{bill.amount:,.2f}"
                 pos = self.rng.randrange(len(garbled))
-                garbled = garbled[:pos] + self.rng.choice("#?*") + garbled[pos + 1:]
+                garbled = garbled[:pos] + self.rng.choice("#?*") + garbled[pos + 1 :]
                 return [f"TOTAL: Rs {garbled}"]
             other = bill.amount + self.money(40, 300)
-            return [f"TOTAL: {self.fmt_amount(bill.amount)}", "-" * 24, f"Amount payable: {self.fmt_amount(other)}"]
-        return [f"{self.rng.choice(['TOTAL', 'Grand Total', 'Net Amount', 'Total Amount'])}: {self.fmt_amount(bill.amount)}"]
+            return [
+                f"TOTAL: {self.fmt_amount(bill.amount)}",
+                "-" * 24,
+                f"Amount payable: {self.fmt_amount(other)}",
+            ]
+        label = self.rng.choice(["TOTAL", "Grand Total", "Net Amount", "Total Amount"])
+        return [f"{label}: {self.fmt_amount(bill.amount)}"]
 
     def render(self, bill: BillFacts, city: str) -> str:
         lines: list[str] = []
@@ -425,7 +554,9 @@ class Generator:
             lines += [name, f"{self.fake.street_name()}, {city}"]
         if bill.gstin:
             lines.append(f"{self.rng.choice(['GSTIN', 'GST No', 'GSTIN/UIN'])}: {bill.gstin}")
-        lines.append(f"{self.rng.choice(['Bill No', 'Invoice No', 'Receipt #'])}: {bill.bill_number}")
+        lines.append(
+            f"{self.rng.choice(['Bill No', 'Invoice No', 'Receipt #'])}: {bill.bill_number}"
+        )
         if bill.date_visible:
             lines.append(f"Date: {self.fmt_date(bill.bill_date)}")
 
@@ -437,7 +568,9 @@ class Generator:
         elif bill.category == "cab":
             lines += [f"Pickup: {bill.pickup}", f"Drop: {bill.drop}"]
             if bill.time_visible and bill.bill_time:
-                lines.append(f"Trip start: {bill.bill_time.strftime(self.rng.choice(['%H:%M', '%I:%M %p']))}")
+                lines.append(
+                    f"Trip start: {bill.bill_time.strftime(self.rng.choice(['%H:%M', '%I:%M %p']))}"
+                )
             lines.append(f"Distance: {self.rng.randint(4, 38)} km")
         elif bill.category == "hotel":
             if bill.nights_visible:
@@ -445,7 +578,10 @@ class Generator:
                 if self.rng.random() < 0.5:
                     lines.append(f"Room nights: {bill.nights}")
                 else:
-                    lines += [f"Check-in: {self.fmt_date(check_in)}", f"Check-out: {self.fmt_date(bill.bill_date)}"]
+                    lines += [
+                        f"Check-in: {self.fmt_date(check_in)}",
+                        f"Check-out: {self.fmt_date(bill.bill_date)}",
+                    ]
             lines.append(f"Room type: {self.rng.choice(['Standard', 'Deluxe', 'Executive'])}")
         elif bill.category == "train":
             lines += [f"Class: {bill.travel_class}", f"Passenger: {self.fake.name()}"]
@@ -453,7 +589,9 @@ class Generator:
             lines += [f"  {item}" for item in bill.line_items]
 
         lines += self.total_lines(bill)
-        lines.append(self.rng.choice(["Thank you, visit again", "This is a computer generated bill", ""]))
+        lines.append(
+            self.rng.choice(["Thank you, visit again", "This is a computer generated bill", ""])
+        )
         return "\n".join(line for line in lines if line is not None)
 
     def write_pdf(self, path: Path, text: str) -> None:
@@ -485,7 +623,11 @@ class Generator:
 
         built = []
         for i, scenario in enumerate(plan, start=1):
-            pool = [e for e in claimants if e["grade"] != "G4"] if scenario == "train_class" else claimants
+            pool = (
+                [e for e in claimants if e["grade"] != "G4"]
+                if scenario == "train_class"
+                else claimants
+            )
             emp = self.rng.choice(pool)
             claim, city = self.clean_trip(f"C{i:04d}", emp)
             self.apply(scenario, claim, city)
@@ -496,35 +638,63 @@ class Generator:
         rows, claims_out = [], []
         for claim, city, scenario in built:
             decision, rule_id, triggered = label_claim(claim, self.history)
-            rows.append({"claim_id": claim.claim_id, "decision": decision, "rule_id": rule_id,
-                         "scenario": scenario, "triggered": " ".join(triggered)})
+            rows.append(
+                {
+                    "claim_id": claim.claim_id,
+                    "decision": decision,
+                    "rule_id": rule_id,
+                    "scenario": scenario,
+                    "triggered": " ".join(triggered),
+                }
+            )
             bills_out = []
             for bill in claim.bills:
                 text = self.render(bill, city)
                 if self.rng.random() < 0.25:
                     pdf_path = pdf_dir / f"{bill.bill_id}.pdf"
                     self.write_pdf(pdf_path, text)
-                    bills_out.append({"bill_id": bill.bill_id, "raw_text": None,
-                                      "pdf_path": pdf_path.relative_to(ROOT).as_posix()})
+                    bills_out.append(
+                        {
+                            "bill_id": bill.bill_id,
+                            "raw_text": None,
+                            "pdf_path": pdf_path.relative_to(ROOT).as_posix(),
+                        }
+                    )
                 else:
                     bills_out.append({"bill_id": bill.bill_id, "raw_text": text, "pdf_path": None})
-            claims_out.append({
-                "claim_id": claim.claim_id, "employee_id": claim.employee_id, "grade": claim.grade,
-                "trip_purpose": f"{self.rng.choice(TRIP_PURPOSES)}, {city}",
-                "travel_start": claim.travel_start.isoformat(), "travel_end": claim.travel_end.isoformat(),
-                "submitted_on": claim.submitted_on.isoformat(),
-                "prior_approval_id": claim.prior_approval_id, "bills": bills_out,
-            })
+            claims_out.append(
+                {
+                    "claim_id": claim.claim_id,
+                    "employee_id": claim.employee_id,
+                    "grade": claim.grade,
+                    "trip_purpose": f"{self.rng.choice(TRIP_PURPOSES)}, {city}",
+                    "travel_start": claim.travel_start.isoformat(),
+                    "travel_end": claim.travel_end.isoformat(),
+                    "submitted_on": claim.submitted_on.isoformat(),
+                    "prior_approval_id": claim.prior_approval_id,
+                    "bills": bills_out,
+                }
+            )
 
         write_csv(RAW / "employees.csv", employees, ["employee_id", "name", "grade"])
-        write_csv(RAW / "claims_history.csv", self.history_rows,
-                  ["employee_id", "claim_date", "vendor", "bill_number", "amount", "category"])
-        write_csv(RAW / "labels_all.csv", rows, ["claim_id", "decision", "rule_id", "scenario", "triggered"])
+        write_csv(
+            RAW / "claims_history.csv",
+            self.history_rows,
+            ["employee_id", "claim_date", "vendor", "bill_number", "amount", "category"],
+        )
+        write_csv(
+            RAW / "labels_all.csv",
+            rows,
+            ["claim_id", "decision", "rule_id", "scenario", "triggered"],
+        )
         with open(RAW / "claims.jsonl", "w", encoding="utf-8", newline="\n") as f:
             for c in claims_out:
                 f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
-        print(f"seed={self.seed} employees={len(employees)} history={len(self.history_rows)} claims={len(claims_out)}")
+        print(
+            f"seed={self.seed} employees={len(employees)} "
+            f"history={len(self.history_rows)} claims={len(claims_out)}"
+        )
 
 
 def write_csv(path: Path, rows: list[dict], columns: list[str]) -> None:
