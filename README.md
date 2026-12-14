@@ -19,6 +19,15 @@ pip install -r requirements.txt
 pytest                            # run all tests
 ```
 
+### Generate the data
+
+```bash
+python -m scripts.generate_data     # synthetic claims, bills, 50k history, labels (seed 52)
+python -m scripts.split --verify    # confirms the sealed test claims match the manifest
+```
+
+TODO: loading the data into the database.
+
 ### Run the API
 
 ```bash
@@ -55,7 +64,8 @@ The evaluation harness (`eval/evaluate.py`, `eval/baseline.py`) is ready and cov
 ## Data and database
 
 - Data generation and the sealed split: see `DATA.md` (Member 1).
-- Schema: `db/schema.sql`. Rationale and index evidence: `docs/data-model.md` and `docs/query-plans/` (Member 1).
+- Schema: `db/schema.sql`. Rationale and index evidence: `docs/data-model.md` and
+  `docs/query-plans/` (TODO, Member 1).
 
 ## Repository layout
 
