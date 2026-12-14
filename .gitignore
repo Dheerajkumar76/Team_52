@@ -24,3 +24,6 @@ data/*
 .idea/
 .DS_Store
 Thumbs.db
+
+# LLM response cache (reruns are free and reproducible)
+.llm_cache/
