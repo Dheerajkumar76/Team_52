@@ -1,0 +1,23 @@
+# Pinned for a reproducible setup (tested on Python 3.13; needs 3.10 or later).
+# Core
+pydantic==2.10.4
+python-dotenv==1.0.1
+psycopg[binary]==3.2.3
+
+# Data generation and bills
+Faker==33.1.0
+pandas==2.2.3
+reportlab==4.2.5
+pdfplumber==0.11.4
+
+# LLM client (OpenAI-compatible: Gemini, Groq)
+openai==1.58.1
+
+# API
+fastapi==0.115.6
+uvicorn==0.34.0
+
+# Tests and lint
+pytest==8.3.4
+httpx==0.27.2
+ruff==0.8.4

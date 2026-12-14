@@ -1,0 +1,26 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Generated data: scripts recreate it. Only labels and the split manifest are committed.
+data/*
+!data/.gitkeep
+!data/labels/
+!data/splits/
+
+# Local planning files in the repo root
+/*.pdf
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
