@@ -21,7 +21,14 @@ pip install -r requirements.txt
 pytest                            # run all tests
 ```
 
-TODO: one command for data generation, split and load; running the API; running the evaluation.
+Generate the data and check the sealed test set:
+
+```bash
+python -m scripts.generate_data     # synthetic claims, bills, 50k history, labels (seed 52)
+python -m scripts.split --verify    # confirms the sealed test claims match the manifest
+```
+
+TODO: loading into the database; running the API; running the evaluation.
 
 ## Approach
 
@@ -33,7 +40,7 @@ TODO (Member 3): accuracy on the dev set and the sealed test set, next to the ba
 
 ## Data and database
 
-- Data generation and the sealed split: see `DATA.md` (TODO, Member 1).
+- Data generation and the sealed split: see `DATA.md`.
 - Schema: `db/schema.sql`. Rationale and index evidence: `docs/data-model.md` and
   `docs/query-plans/` (TODO, Member 1).
 
