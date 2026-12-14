@@ -26,7 +26,21 @@ python -m scripts.generate_data     # synthetic claims, bills, 50k history, labe
 python -m scripts.split --verify    # confirms the sealed test claims match the manifest
 ```
 
-TODO: loading the data into the database.
+### Load the data into PostgreSQL
+
+```bash
+docker compose up -d db             # PostgreSQL 16, schema applied on first start
+python -m scripts.load              # schema + migrations, then employees, 50k history, claims, bills
+```
+
+`python -m scripts.load --reset` drops and recreates every table (use it after a schema change).
+Database tests need a separate database they may wipe:
+
+```bash
+docker compose exec db createdb -U claims claims_test
+set TEST_DATABASE_URL=postgresql://claims:change-me@localhost:5432/claims_test
+pytest tests/test_db.py             # skipped when TEST_DATABASE_URL is not set
+```
 
 ### Run the API
 
