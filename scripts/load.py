@@ -4,6 +4,9 @@
     python -m scripts.load              # apply schema and migrations, then reload all data
     python -m scripts.load --reset      # drop every table first (after a schema change)
 
+If data/raw_hard/ exists (python -m scripts.generate_hard), its claims, bills and planted
+history rows are loaded as well, next to the main set.
+
 Reads DATABASE_URL from .env. A reload replaces all data, including stored decisions.
 Everything runs in one transaction: if any step fails, the database is left unchanged.
 
@@ -24,6 +27,7 @@ from app.db import get_conn
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
+HARD = ROOT / "data" / "raw_hard"  # optional: loaded too when scripts.generate_hard has run
 SCHEMA = ROOT / "db" / "schema.sql"
 MIGRATIONS = ROOT / "db" / "migrations"
 
@@ -49,10 +53,15 @@ def read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def load_all(conn: psycopg.Connection, raw_dir: Path = RAW) -> dict[str, int]:
+def load_all(
+    conn: psycopg.Connection, raw_dir: Path = RAW, hard_dir: Path | None = HARD
+) -> dict[str, int]:
     """Replace all data with the files in raw_dir. Returns row counts per table."""
-    missing = [n for n in ("employees.csv", "claims_history.csv", "claims.jsonl")
-               if not (raw_dir / n).exists()]
+    missing = [
+        n
+        for n in ("employees.csv", "claims_history.csv", "claims.jsonl")
+        if not (raw_dir / n).exists()
+    ]
     if missing:
         raise SystemExit(f"missing {missing} in {raw_dir}: run python -m scripts.generate_data")
 
@@ -67,6 +76,8 @@ def load_all(conn: psycopg.Connection, raw_dir: Path = RAW) -> dict[str, int]:
 
     # COPY is the fast path for the 50,000 history rows.
     history = read_csv(raw_dir / "claims_history.csv")
+    if hard_dir is not None and (hard_dir / "claims_history_extra.csv").exists():
+        history += read_csv(hard_dir / "claims_history_extra.csv")
     columns = ["employee_id", "claim_date", "vendor", "bill_number", "amount", "category"]
     with conn.cursor() as cur:
         with cur.copy(f"COPY claims_history ({', '.join(columns)}) FROM STDIN") as copy:
@@ -74,20 +85,35 @@ def load_all(conn: psycopg.Connection, raw_dir: Path = RAW) -> dict[str, int]:
                 copy.write_row([row[c] for c in columns])
 
     claims = []
-    with open(raw_dir / "claims.jsonl", encoding="utf-8") as f:
-        claims = [json.loads(line) for line in f if line.strip()]
+    for folder in [raw_dir] + ([hard_dir] if hard_dir is not None else []):
+        if (folder / "claims.jsonl").exists():
+            with open(folder / "claims.jsonl", encoding="utf-8") as f:
+                claims += [json.loads(line) for line in f if line.strip()]
     with conn.cursor() as cur:
         cur.executemany(
             """INSERT INTO claims (claim_id, employee_id, trip_purpose, travel_start, travel_end,
                                    submitted_on, prior_approval_id)
                VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-            [(c["claim_id"], c["employee_id"], c["trip_purpose"], c["travel_start"],
-              c["travel_end"], c["submitted_on"], c["prior_approval_id"]) for c in claims],
+            [
+                (
+                    c["claim_id"],
+                    c["employee_id"],
+                    c["trip_purpose"],
+                    c["travel_start"],
+                    c["travel_end"],
+                    c["submitted_on"],
+                    c["prior_approval_id"],
+                )
+                for c in claims
+            ],
         )
         cur.executemany(
             "INSERT INTO bills (bill_id, claim_id, raw_text, pdf_path) VALUES (%s, %s, %s, %s)",
-            [(b["bill_id"], c["claim_id"], b["raw_text"], b["pdf_path"])
-             for c in claims for b in c["bills"]],
+            [
+                (b["bill_id"], c["claim_id"], b["raw_text"], b["pdf_path"])
+                for c in claims
+                for b in c["bills"]
+            ],
         )
 
     conn.execute("ANALYZE")
