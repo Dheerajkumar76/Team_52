@@ -99,23 +99,32 @@ def test_train_class_is_upper_cased():
     assert b.category == Category.TRAIN and b.travel_class == "3A"
 
 
-@pytest.mark.parametrize("text, expected", [
-    ("Date: 2026-11-12", date(2026, 11, 12)), ("Date: 12-11-26", date(2026, 11, 12)),
-    ("Date: 12/11/2026", date(2026, 11, 12)), ("Date: 12 Nov 2026", date(2026, 11, 12)),
-    ("Date: 2 Nov 2026", date(2026, 11, 2)),
-])
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Date: 2026-11-12", date(2026, 11, 12)),
+        ("Date: 12-11-26", date(2026, 11, 12)),
+        ("Date: 12/11/2026", date(2026, 11, 12)),
+        ("Date: 12 Nov 2026", date(2026, 11, 12)),
+        ("Date: 2 Nov 2026", date(2026, 11, 2)),
+    ],
+)
 def test_four_date_formats(text, expected):
     assert run("Some Cafe\n" + text + "\nItems:\n  Tea\nTotal: Rs 50").bill_date == expected
 
 
 @pytest.mark.parametrize("total", ["Rs 450", "Rs. 450.00", "₹450", "INR 450.0", "450"])
 def test_amount_formats(total):
-    assert run(f"Some Cafe\nDate: 2026-11-12\nItems:\n  Tea\nTotal: {total}").amount == Decimal("450.00")
+    assert run(f"Some Cafe\nDate: 2026-11-12\nItems:\n  Tea\nTotal: {total}").amount == Decimal(
+        "450.00"
+    )
 
 
 @pytest.mark.parametrize("label", ["Total", "TOTAL", "Grand Total", "Net Amount", "Total Amount"])
 def test_total_labels(label):
-    assert run(f"Some Cafe\nDate: 2026-11-12\nItems:\n  Tea\n{label}: Rs 99").amount == Decimal("99.00")
+    assert run(f"Some Cafe\nDate: 2026-11-12\nItems:\n  Tea\n{label}: Rs 99").amount == Decimal(
+        "99.00"
+    )
 
 
 def test_two_different_totals_are_unclear_not_guessed():
@@ -150,7 +159,12 @@ def test_malformed_gstin_is_kept_for_the_rule_to_judge():
 
 
 def test_laundry_is_other():
-    assert run("QUICKWASH LAUNDRY\nA Road, Pune\nDate: 2026-11-12\n  Laundry - 8 pcs\nTotal: Rs 276").category == Category.OTHER
+    assert (
+        run(
+            "QUICKWASH LAUNDRY\nA Road, Pune\nDate: 2026-11-12\n  Laundry - 8 pcs\nTotal: Rs 276"
+        ).category
+        == Category.OTHER
+    )
 
 
 def test_unrecognisable_bill_has_no_category():

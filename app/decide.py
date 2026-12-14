@@ -53,12 +53,18 @@ def _reason(text: str) -> str:
 
 def _make(claim: ClaimInput, label: DecisionLabel, rule_id: str, reason: str) -> Decision:
     return Decision(
-        claim_id=claim.claim_id, decision=label, rule_id=rule_id, reason=_reason(reason),
-        policy_version=POLICY_VERSION, model_version=MODEL_VERSION,
+        claim_id=claim.claim_id,
+        decision=label,
+        rule_id=rule_id,
+        reason=_reason(reason),
+        policy_version=POLICY_VERSION,
+        model_version=MODEL_VERSION,
     )
 
 
-def _first(results: list[RuleResult], rule_ids: set[str] | None = None, *, exclude: set[str] | None = None) -> RuleResult | None:
+def _first(
+    results: list[RuleResult], rule_ids: set[str] | None = None, *, exclude: set[str] | None = None
+) -> RuleResult | None:
     failed = [r for r in results if r.status == Status.FAIL]
     if rule_ids is not None:
         failed = [r for r in failed if r.rule_id in rule_ids]
@@ -72,12 +78,16 @@ def combine(claim: ClaimInput, results: list[RuleResult]) -> Decision | None:
     if hit := _first(results, {DUPLICATE_RULE}):
         return _make(claim, DecisionLabel.REJECT, hit.rule_id, f"Duplicate bill: {hit.detail}")
     if hit := _first(results, NEEDS_INFO_RULES):
-        return _make(claim, DecisionLabel.NEEDS_INFO, hit.rule_id, f"More information needed: {hit.detail}")
+        return _make(
+            claim, DecisionLabel.NEEDS_INFO, hit.rule_id, f"More information needed: {hit.detail}"
+        )
     if hit := _first(results, exclude=NEEDS_INFO_RULES | {DUPLICATE_RULE}):
         return _make(claim, DecisionLabel.REJECT, hit.rule_id, hit.detail)
     if any(r.status == Status.UNKNOWN for r in results):
         return None
-    return _make(claim, DecisionLabel.APPROVE, "R0", "Every bill satisfies every applicable policy rule.")
+    return _make(
+        claim, DecisionLabel.APPROVE, "R0", "Every bill satisfies every applicable policy rule."
+    )
 
 
 # ------------------------------------------------------------------ LLM judgement
@@ -93,7 +103,16 @@ JUDGE_SYSTEM = (
 
 def _bill_line(bill: ExtractedBill) -> str:
     parts = [f"{bill.bill_id}: {bill.category.value if bill.category else 'unclassified'}"]
-    for name in ("vendor", "bill_date", "bill_time", "amount", "travel_class", "nights", "pickup", "drop"):
+    for name in (
+        "vendor",
+        "bill_date",
+        "bill_time",
+        "amount",
+        "travel_class",
+        "nights",
+        "pickup",
+        "drop",
+    ):
         value = getattr(bill, name)
         if value is not None:
             parts.append(f"{name}={value}")
@@ -102,12 +121,16 @@ def _bill_line(bill: ExtractedBill) -> str:
     return ", ".join(parts)
 
 
-def judge(claim: ClaimInput, bills: list[ExtractedBill], results: list[RuleResult], conn=None) -> Decision:
+def judge(
+    claim: ClaimInput, bills: list[ExtractedBill], results: list[RuleResult], conn=None
+) -> Decision:
     """Settle a claim the rules marked UNKNOWN: the LLM sees only the retrieved rules."""
     unknown = [r for r in results if r.status == Status.UNKNOWN]
     fallback_rule = min(unknown, key=lambda r: rule_sort_key(r.rule_id))
     fallback = _make(
-        claim, DecisionLabel.NEEDS_INFO, fallback_rule.rule_id,
+        claim,
+        DecisionLabel.NEEDS_INFO,
+        fallback_rule.rule_id,
         f"Needs manual review: {fallback_rule.detail}",
     )
     question = " ".join(r.detail for r in unknown) + " " + " ".join(r.rule_id for r in unknown)
@@ -116,7 +139,9 @@ def judge(claim: ClaimInput, bills: list[ExtractedBill], results: list[RuleResul
         f"Claim {claim.claim_id}: grade {claim.grade.value}, trip {claim.travel_start} to "
         f"{claim.travel_end}, prior approval ID: {claim.prior_approval_id or 'none'}.\n"
         "Bills:\n" + "\n".join(_bill_line(b) for b in bills) + "\n\n"
-        "Rules the checker could not settle:\n" + "\n".join(f"- {r.rule_id}: {r.detail}" for r in unknown) + "\n\n"
+        "Rules the checker could not settle:\n"
+        + "\n".join(f"- {r.rule_id}: {r.detail}" for r in unknown)
+        + "\n\n"
         "Policy rules:\n" + "\n".join(f"{c.rule_id}: {c.text}" for c in rules)
     )
     try:
@@ -149,8 +174,12 @@ def run(claim: ClaimInput, conn=None, use_llm: bool = True) -> Outcome:
 
 
 def _unsettled(claim: ClaimInput, results: list[RuleResult]) -> Decision:
-    first = min((r for r in results if r.status == Status.UNKNOWN), key=lambda r: rule_sort_key(r.rule_id))
-    return _make(claim, DecisionLabel.NEEDS_INFO, first.rule_id, f"Needs manual review: {first.detail}")
+    first = min(
+        (r for r in results if r.status == Status.UNKNOWN), key=lambda r: rule_sort_key(r.rule_id)
+    )
+    return _make(
+        claim, DecisionLabel.NEEDS_INFO, first.rule_id, f"Needs manual review: {first.detail}"
+    )
 
 
 def decide(claim: ClaimInput, conn=None, use_llm: bool = True) -> Decision:
@@ -177,7 +206,8 @@ def persist(conn, claim: ClaimInput, outcome: Outcome) -> bool:
     try:
         with conn.transaction():
             conn.execute(
-                "INSERT INTO employees (employee_id, name, grade) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                "INSERT INTO employees (employee_id, name, grade) VALUES (%s, %s, %s) ON "
+                "CONFLICT DO NOTHING",
                 (claim.employee_id, claim.employee_id, claim.grade.value),
             )
             conn.execute(
@@ -187,20 +217,32 @@ def persist(conn, claim: ClaimInput, outcome: Outcome) -> bool:
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (claim_id) DO UPDATE SET trip_purpose = EXCLUDED.trip_purpose,
                     travel_start = EXCLUDED.travel_start, travel_end = EXCLUDED.travel_end,
-                    submitted_on = EXCLUDED.submitted_on, prior_approval_id = EXCLUDED.prior_approval_id
+                    submitted_on = EXCLUDED.submitted_on, prior_approval_id =
+                    EXCLUDED.prior_approval_id
                 """,
-                (claim.claim_id, claim.employee_id, claim.trip_purpose, claim.travel_start,
-                 claim.travel_end, claim.submitted_on, claim.prior_approval_id),
+                (
+                    claim.claim_id,
+                    claim.employee_id,
+                    claim.trip_purpose,
+                    claim.travel_start,
+                    claim.travel_end,
+                    claim.submitted_on,
+                    claim.prior_approval_id,
+                ),
             )
             for source, bill in zip(claim.bills, outcome.bills):
-                extra = bill.model_dump(mode="json", include={
-                    "bill_time", "travel_class", "pickup", "drop", "nights", "line_items"})
+                extra = bill.model_dump(
+                    mode="json",
+                    include={"bill_time", "travel_class", "pickup", "drop", "nights", "line_items"},
+                )
                 try:
                     with conn.transaction():  # savepoint: a duplicate bill must not abort the claim
                         conn.execute(
                             """
-                            INSERT INTO bills (bill_id, claim_id, raw_text, vendor, bill_number, bill_date,
-                                               amount, category, gst_number, extracted, missing_fields)
+                            INSERT INTO bills (bill_id, claim_id, raw_text, vendor, bill_number,
+                            bill_date,
+                                               amount, category, gst_number, extracted,
+                                               missing_fields)
                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                             ON CONFLICT (bill_id) DO UPDATE SET vendor = EXCLUDED.vendor,
                                 bill_number = EXCLUDED.bill_number, bill_date = EXCLUDED.bill_date,
@@ -208,36 +250,66 @@ def persist(conn, claim: ClaimInput, outcome: Outcome) -> bool:
                                 gst_number = EXCLUDED.gst_number, extracted = EXCLUDED.extracted,
                                 missing_fields = EXCLUDED.missing_fields
                             """,
-                            (bill.bill_id, claim.claim_id, read_text(source) or "(unreadable)", bill.vendor,
-                             bill.bill_number, bill.bill_date, bill.amount,
-                             bill.category.value if bill.category else None, bill.gst_number,
-                             Jsonb(extra), bill.missing_fields),
+                            (
+                                bill.bill_id,
+                                claim.claim_id,
+                                read_text(source) or "(unreadable)",
+                                bill.vendor,
+                                bill.bill_number,
+                                bill.bill_date,
+                                bill.amount,
+                                bill.category.value if bill.category else None,
+                                bill.gst_number,
+                                Jsonb(extra),
+                                bill.missing_fields,
+                            ),
                         )
                 except errors.UniqueViolation:
-                    log.info("bill %s is a duplicate of a stored bill; not stored again", bill.bill_id)
+                    log.info(
+                        "bill %s is a duplicate of a stored bill; not stored again", bill.bill_id
+                    )
             conn.execute(
                 """
-                INSERT INTO decisions (claim_id, decision, rule_id, reason, policy_version, model_version)
+                INSERT INTO decisions (claim_id, decision, rule_id, reason, policy_version,
+                model_version)
                 VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (claim_id, policy_version) DO UPDATE SET decision = EXCLUDED.decision,
                     rule_id = EXCLUDED.rule_id, reason = EXCLUDED.reason,
                     model_version = EXCLUDED.model_version, decided_at = now()
                 """,
-                (decision.claim_id, decision.decision.value, decision.rule_id, decision.reason,
-                 decision.policy_version, decision.model_version),
+                (
+                    decision.claim_id,
+                    decision.decision.value,
+                    decision.rule_id,
+                    decision.reason,
+                    decision.policy_version,
+                    decision.model_version,
+                ),
             )
             conn.execute(
                 "INSERT INTO audit_log (claim_id, event, detail) VALUES (%s, %s, %s)",
-                (claim.claim_id, "decided", Jsonb({
-                    "decision": decision.decision.value,
-                    "rule_id": decision.rule_id,
-                    "used_llm": outcome.used_llm,
-                    "bills": [b.model_dump(mode="json") for b in outcome.bills],
-                    "rules": [
-                        {"rule_id": r.rule_id, "status": r.status.value, "bill_id": r.bill_id, "detail": r.detail}
-                        for r in outcome.results if r.status != Status.PASS
-                    ],
-                })),
+                (
+                    claim.claim_id,
+                    "decided",
+                    Jsonb(
+                        {
+                            "decision": decision.decision.value,
+                            "rule_id": decision.rule_id,
+                            "used_llm": outcome.used_llm,
+                            "bills": [b.model_dump(mode="json") for b in outcome.bills],
+                            "rules": [
+                                {
+                                    "rule_id": r.rule_id,
+                                    "status": r.status.value,
+                                    "bill_id": r.bill_id,
+                                    "detail": r.detail,
+                                }
+                                for r in outcome.results
+                                if r.status != Status.PASS
+                            ],
+                        }
+                    ),
+                ),
             )
         return True
     except Exception:

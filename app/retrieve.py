@@ -26,8 +26,33 @@ from pathlib import Path
 POLICY_PATH = Path(__file__).resolve().parent.parent / "policy" / "policy.md"
 RULE_START = re.compile(r"^(R\d+(?:\.\d+)?)\.?\s+(\S.*)$")
 STOPWORDS = {
-    "a", "an", "the", "of", "to", "is", "are", "and", "or", "in", "on", "for", "it", "if", "be",
-    "by", "any", "with", "at", "as", "this", "that", "than", "must", "not", "no", "from",
+    "a",
+    "an",
+    "the",
+    "of",
+    "to",
+    "is",
+    "are",
+    "and",
+    "or",
+    "in",
+    "on",
+    "for",
+    "it",
+    "if",
+    "be",
+    "by",
+    "any",
+    "with",
+    "at",
+    "as",
+    "this",
+    "that",
+    "than",
+    "must",
+    "not",
+    "no",
+    "from",
 }
 
 
@@ -81,7 +106,12 @@ def _rank_postgres(conn, chunks: list[Chunk], query: str) -> list[tuple[Chunk, f
         """,
         (" | ".join(terms), [c.rule_id for c in chunks], [c.text for c in chunks]),
     ).fetchall()
-    scores = {(r["rule_id"] if isinstance(r, dict) else r[0]): float(r["score"] if isinstance(r, dict) else r[1]) for r in rows}
+    scores = {
+        (r["rule_id"] if isinstance(r, dict) else r[0]): float(
+            r["score"] if isinstance(r, dict) else r[1]
+        )
+        for r in rows
+    }
     return [(chunk, scores.get(chunk.rule_id, 0.0)) for chunk in chunks]
 
 
@@ -89,7 +119,11 @@ def retrieve(query: str, conn=None, k: int = 4, always: tuple[str, ...] = ("R0",
     """The k rules that best match the query, plus the rules in `always`, in rule order."""
     chunks = load_chunks()
     try:
-        ranked = _rank_postgres(conn, chunks, query) if conn is not None else _rank_in_memory(chunks, query)
+        ranked = (
+            _rank_postgres(conn, chunks, query)
+            if conn is not None
+            else _rank_in_memory(chunks, query)
+        )
     except Exception:  # database trouble must not stop a decision
         ranked = _rank_in_memory(chunks, query)
     ranked.sort(key=lambda pair: (-pair[1], pair[0].rule_id))

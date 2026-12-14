@@ -68,11 +68,15 @@ def test_different_prompt_is_not_cached(monkeypatch):
 
 
 def test_bad_json_from_primary_falls_back(monkeypatch):
-    monkeypatch.setattr(llm, "_call", lambda p, s, u: "not json" if p.name == "primary" else '{"x": 2}')
+    monkeypatch.setattr(
+        llm, "_call", lambda p, s, u: "not json" if p.name == "primary" else '{"x": 2}'
+    )
     assert llm.chat_json("s", "u") == {"x": 2}
 
 
-@pytest.mark.parametrize("text", ['{"a": 1}', '```json\n{"a": 1}\n```', 'Sure! {"a": 1} Hope that helps'])
+@pytest.mark.parametrize(
+    "text", ['{"a": 1}', '```json\n{"a": 1}\n```', 'Sure! {"a": 1} Hope that helps']
+)
 def test_parse_json_object_tolerates_fences_and_prose(text):
     assert llm.parse_json_object(text) == {"a": 1}
 

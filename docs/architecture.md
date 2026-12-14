@@ -58,3 +58,10 @@ not meaning: a synonym absent from the policy will not be found.
 
 `ExtractedBill` gained optional `pickup` and `drop` (needed for R3.1, airports and stations).
 `amount_unclear` is an extra value in `missing_fields`, separating R1.6 from R1.1.
+
+## API & Observability (`app/main.py`)
+
+- `POST /claims`: validates `ClaimInput`, invokes `decide(claim, conn=conn)`, and emits a single-line JSON log with `claim_id`, `decision`, `rule_id`, `policy_version`, `model_version`, and `latency_ms`.
+- `GET /claims/{claim_id}`: queries `decisions` and `audit_log` in PostgreSQL using parameterised queries (`%s`) and returns `404` if missing or `503` if the database is unavailable.
+- `GET /health` and `GET /version`: liveness and deployment traceability (`GIT_SHA`, `POLICY_VERSION`, `MODEL_VERSION`).
+- Custom exception handlers ensure `422`, `404`/`503`, and `500` responses always return structured JSON without leaking stack traces.

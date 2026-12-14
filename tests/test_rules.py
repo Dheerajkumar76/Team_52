@@ -56,10 +56,15 @@ def test_r1_2_valid_gst_passes():
 # ---- R1.3 date inside the trip
 
 
-@pytest.mark.parametrize("day, expected", [
-    (date(2026, 11, 3), Status.PASS), (date(2026, 11, 5), Status.PASS),
-    (date(2026, 11, 2), Status.FAIL), (date(2026, 11, 6), Status.FAIL),
-])
+@pytest.mark.parametrize(
+    "day, expected",
+    [
+        (date(2026, 11, 3), Status.PASS),
+        (date(2026, 11, 5), Status.PASS),
+        (date(2026, 11, 2), Status.FAIL),
+        (date(2026, 11, 6), Status.FAIL),
+    ],
+)
 def test_r1_3_trip_dates_are_inclusive(day, expected):
     assert rules.check_r1_3(make_claim(), make_bill(bill_date=day)).status == expected
 
@@ -67,10 +72,13 @@ def test_r1_3_trip_dates_are_inclusive(day, expected):
 # ---- R1.4 late submission
 
 
-@pytest.mark.parametrize("submitted, expected", [
-    (date(2026, 12, 5), Status.PASS),  # exactly 30 days after 5 Nov
-    (date(2026, 12, 6), Status.FAIL),
-])
+@pytest.mark.parametrize(
+    "submitted, expected",
+    [
+        (date(2026, 12, 5), Status.PASS),  # exactly 30 days after 5 Nov
+        (date(2026, 12, 6), Status.FAIL),
+    ],
+)
 def test_r1_4_thirty_day_limit(submitted, expected):
     result = rules.check_r1_4(make_claim(submitted_on=submitted), [make_bill()])[0]
     assert result.status == expected
@@ -124,12 +132,18 @@ def test_r1_6_unclear_total_fails():
 
 
 def test_r2_1_cap_exactly_800_passes():
-    bills = [make_bill(bill_id="B1", amount=Decimal("500")), make_bill(bill_id="B2", amount=Decimal("300"), bill_number="M-2")]
+    bills = [
+        make_bill(bill_id="B1", amount=Decimal("500")),
+        make_bill(bill_id="B2", amount=Decimal("300"), bill_number="M-2"),
+    ]
     assert rules.check_r2_1(make_claim(), bills)[0].status == Status.PASS
 
 
 def test_r2_1_801_fails():
-    bills = [make_bill(bill_id="B1", amount=Decimal("500")), make_bill(bill_id="B2", amount=Decimal("301"), bill_number="M-2")]
+    bills = [
+        make_bill(bill_id="B1", amount=Decimal("500")),
+        make_bill(bill_id="B2", amount=Decimal("301"), bill_number="M-2"),
+    ]
     assert rules.check_r2_1(make_claim(), bills)[0].status == Status.FAIL
 
 
@@ -143,12 +157,19 @@ def test_r2_1_adds_meals_already_claimed_in_the_database():
     bills = [make_bill(amount=Decimal("500"))]
     conn = FakeConn(past_meals=Decimal("301"))
     assert rules.check_r2_1(make_claim(), bills, conn)[0].status == Status.FAIL
-    assert rules.check_r2_1(make_claim(), bills, FakeConn(past_meals=Decimal("300")))[0].status == Status.PASS
+    assert (
+        rules.check_r2_1(make_claim(), bills, FakeConn(past_meals=Decimal("300")))[0].status
+        == Status.PASS
+    )
 
 
 def test_r2_1_different_days_are_separate():
-    bills = [make_bill(bill_id="B1", amount=Decimal("700")),
-             make_bill(bill_id="B2", amount=Decimal("700"), bill_date=date(2026, 11, 5), bill_number="M-2")]
+    bills = [
+        make_bill(bill_id="B1", amount=Decimal("700")),
+        make_bill(
+            bill_id="B2", amount=Decimal("700"), bill_date=date(2026, 11, 5), bill_number="M-2"
+        ),
+    ]
     assert rules.check_r2_1(make_claim(), bills)[0].status == Status.PASS
 
 
@@ -162,7 +183,10 @@ def test_r2_1_ignores_non_meal_bills():
 
 @pytest.mark.parametrize("item", ["Beer", "Red wine x2", "Vodka shot", "Cocktail"])
 def test_r2_2_alcohol_fails(item):
-    assert rules.check_r2_2(make_claim(), make_bill(line_items=["Veg meals", item])).status == Status.FAIL
+    assert (
+        rules.check_r2_2(make_claim(), make_bill(line_items=["Veg meals", item])).status
+        == Status.FAIL
+    )
 
 
 def test_r2_2_soft_drinks_pass():
@@ -171,14 +195,23 @@ def test_r2_2_soft_drinks_pass():
 
 
 def test_r2_2_ambiguous_item_is_unknown():
-    assert rules.check_r2_2(make_claim(), make_bill(line_items=["House brew"])).status == Status.UNKNOWN
+    assert (
+        rules.check_r2_2(make_claim(), make_bill(line_items=["House brew"])).status
+        == Status.UNKNOWN
+    )
 
 
 # ---- R3 cabs
 
 
 def cab(**kw):
-    base = {"category": "cab", "bill_time": time(21, 0), "pickup": "City Mall", "drop": "Hotel", "amount": Decimal("500")}
+    base = {
+        "category": "cab",
+        "bill_time": time(21, 0),
+        "pickup": "City Mall",
+        "drop": "Hotel",
+        "amount": Decimal("500"),
+    }
     base.update(kw)
     return make_bill(**base)
 
@@ -248,18 +281,28 @@ def test_r4_3_missing_nights_fails():
 # ---- R5 trains
 
 
-@pytest.mark.parametrize("grade, cls, expected", [
-    ("G1", "3A", Status.PASS), ("G1", "2A", Status.FAIL), ("G2", "SL", Status.PASS),
-    ("G3", "2A", Status.PASS), ("G3", "1A", Status.FAIL), ("G4", "1A", Status.PASS),
-    ("G1", "CC", Status.PASS),
-])
+@pytest.mark.parametrize(
+    "grade, cls, expected",
+    [
+        ("G1", "3A", Status.PASS),
+        ("G1", "2A", Status.FAIL),
+        ("G2", "SL", Status.PASS),
+        ("G3", "2A", Status.PASS),
+        ("G3", "1A", Status.FAIL),
+        ("G4", "1A", Status.PASS),
+        ("G1", "CC", Status.PASS),
+    ],
+)
 def test_r5_1_class_by_grade(grade, cls, expected):
     bill = make_bill(category="train", travel_class=cls)
     assert rules.check_r5_1(make_claim(grade=grade), bill).status == expected
 
 
 def test_r5_1_unrecognised_class_is_unknown():
-    assert rules.check_r5_1(make_claim(), make_bill(category="train", travel_class="EXEC")).status == Status.UNKNOWN
+    assert (
+        rules.check_r5_1(make_claim(), make_bill(category="train", travel_class="EXEC")).status
+        == Status.UNKNOWN
+    )
 
 
 # ---- R6.1 other expenses

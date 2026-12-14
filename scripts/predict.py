@@ -30,8 +30,14 @@ from app.schemas import PREDICTION_COLUMNS, ClaimInput
 
 ROOT = Path(__file__).resolve().parent.parent
 CLAIMS_PATH = ROOT / "data" / "raw" / "claims.jsonl"
-LABELS = {"dev": ROOT / "data" / "labels" / "dev.csv", "test": ROOT / "data" / "labels" / "test.csv"}
-OUTPUT = {"dev": ROOT / "predictions" / "dev_predictions.csv", "test": ROOT / "predictions" / "test_predictions.csv"}
+LABELS = {
+    "dev": ROOT / "data" / "labels" / "dev.csv",
+    "test": ROOT / "data" / "labels" / "test.csv",
+}
+OUTPUT = {
+    "dev": ROOT / "predictions" / "dev_predictions.csv",
+    "test": ROOT / "predictions" / "test_predictions.csv",
+}
 
 log = logging.getLogger("predict")
 
@@ -67,7 +73,9 @@ def write_predictions(path: Path, rows: list[tuple[str, str, str]]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--final", action="store_true", help="required to run the sealed test set")
     parser.add_argument("--claims", type=Path, default=CLAIMS_PATH)
@@ -77,19 +85,28 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.split == "test" and not args.final:
-        print("The sealed test set is run once, at the end. Add --final if this is the final run.", file=sys.stderr)
+        print(
+            "The sealed test set is run once, at the end. Add --final if this is the final run.",
+            file=sys.stderr,
+        )
         return 2
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     claims = load_claims(args.claims, read_ids(LABELS[args.split]))
     rows: list[tuple[str, str, str]] = []
-    with (nullcontext() if args.no_db else get_conn()) as conn:
+    with nullcontext() if args.no_db else get_conn() as conn:
         for claim in claims:
             decision = decide(claim, conn, use_llm=not args.no_llm)
             if conn is not None:
                 conn.commit()
             rows.append((claim.claim_id, decision.decision.value, decision.rule_id))
-            log.info("%s -> %s %s | %s", claim.claim_id, decision.decision.value, decision.rule_id, decision.reason)
+            log.info(
+                "%s -> %s %s | %s",
+                claim.claim_id,
+                decision.decision.value,
+                decision.rule_id,
+                decision.reason,
+            )
 
     output = args.output or OUTPUT[args.split]
     write_predictions(output, rows)

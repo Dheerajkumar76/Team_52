@@ -6,22 +6,64 @@ The system reads expense bills, checks each claim against a reimbursement policy
 (`policy/policy.md`), and decides **APPROVE**, **REJECT** or **NEEDS_INFO**, citing the
 policy rule it relied on.
 
-> Status: initial setup. Sections marked TODO are filled in as the parts land.
-
 ## Quick start
 
-Requires Python 3.10+, Git and Docker.
+Requires Python 3.10+ (tested on 3.13), Git and Docker.
 
 ```bash
-copy .env.example .env            # Windows (macOS/Linux: cp). Then set the password and LLM keys
+cp .env.example .env              # Windows: copy .env.example .env; set password & LLM keys
 docker compose up -d db           # PostgreSQL with db/schema.sql applied
-python -m venv .venv
-.venv\Scripts\activate            # Windows (macOS/Linux: source .venv/bin/activate)
+python3 -m venv .venv
+source .venv/bin/activate         # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pytest                            # run all tests
 ```
 
-TODO: one command for data generation, split and load; running the API; running the evaluation.
+### Generate the data
+
+```bash
+python -m scripts.generate_data     # synthetic claims, bills, 50k history, labels (seed 52)
+python -m scripts.split --verify    # confirms the sealed test claims match the manifest
+```
+
+### Load the data into PostgreSQL
+
+```bash
+docker compose up -d db             # PostgreSQL 16, schema applied on first start
+python -m scripts.load              # schema + migrations, then employees, 50k history, claims, bills
+```
+
+`python -m scripts.load --reset` drops and recreates every table (use it after a schema change).
+Database tests need a separate database they may wipe:
+
+```bash
+docker compose exec db createdb -U claims claims_test
+set TEST_DATABASE_URL=postgresql://claims:change-me@localhost:5432/claims_test
+pytest tests/test_db.py             # skipped when TEST_DATABASE_URL is not set
+```
+
+### Run the API
+
+```bash
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+# Swagger UI: http://localhost:8000/docs
+```
+
+Or run both PostgreSQL and the API together with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+### Run baseline and evaluation
+
+```bash
+# Baseline (majority class from labels, or keyword checker on claims JSON/JSONL)
+python -m eval.baseline --mode majority --labels data/labels/dev.csv --output predictions/baseline_dev.csv
+
+# One-command evaluation (accuracy, confusion matrix, rule-ID accuracy, accuracy by claim type)
+python -m eval.evaluate --labels data/labels/dev.csv --predictions predictions/dev_predictions.csv
+```
 
 ## Approach
 
@@ -39,26 +81,28 @@ Full pipeline and the rule-or-LLM reason for each step: `docs/architecture.md`.
    rule marks unknown. Each decision and its audit record are stored.
 5. **Predictions**: `python -m scripts.predict --split dev`; the sealed test needs `--final`.
 
+API and observability (`app/main.py`, `docs/api.md`): FastAPI service with `POST /claims`, `GET /claims/{id}`, `GET /health`, `GET /version`, structured JSON decision logging, and `4xx`/`5xx` error handlers. Shared contracts live in `app/schemas.py` (`ClaimInput`, `ExtractedBill`, `Decision`, `PREDICTION_COLUMNS`).
+
 ## Results
 
-TODO (Member 3): accuracy on the dev set and the sealed test set, next to the baseline.
+The evaluation harness (`eval/evaluate.py`, `eval/baseline.py`) is ready and covered by `tests/test_eval.py`. Dev and sealed-test metrics will be populated in [`docs/evaluation.md`](docs/evaluation.md) once Member 1's generated labels and Member 2's decision engine are merged.
 
 ## Data and database
 
-- Data generation and the sealed split: see `DATA.md` (TODO, Member 1).
+- Data generation and the sealed split: see `DATA.md` (Member 1).
 - Schema: `db/schema.sql`. Rationale and index evidence: `docs/data-model.md` and
   `docs/query-plans/` (TODO, Member 1).
 
 ## Repository layout
 
-```
+```text
 policy/policy.md     numbered reimbursement rules
-app/                 schemas (shared contracts), db helper, extraction, rules, decision, API
+app/                 schemas (shared contracts), db helper, extraction, rules, decision, FastAPI app (main.py)
 db/                  schema.sql, indexes.sql, migrations
 scripts/             data generation, split, load, predict
-eval/                baseline and evaluation
-tests/               automated tests (pytest)
-docs/                architecture, data model, API, evaluation, runbook, limitations
+eval/                baseline.py and evaluate.py
+tests/               automated tests (pytest: test_schemas.py, test_api.py, test_eval.py)
+docs/                architecture, data model, api, evaluation, runbook, limitations
 predictions/         predictions for the sealed test set
 data/                generated data (gitignored except labels and the split manifest)
 ```
@@ -69,12 +113,12 @@ data/                generated data (gitignored except labels and the split mani
 | --- | --- | --- |
 | Member 1 | TODO | Data and database layer |
 | Member 2 | [GIRISHKUMAR020106](https://github.com/GIRISHKUMAR020106) | Extraction and decision engine |
-| Member 3 | TODO | API, evaluation, tests and docs |
+| Member 3 | TODO | API (`app/main.py`), evaluation (`eval/`), tests (`tests/`), Docker, CI (`.github/workflows/ci.yml`), and docs (`docs/`, `README.md`, `AI_USAGE.md`) |
 
 ## Known limitations
 
-TODO: see `docs/limitations.md`.
+See [`docs/limitations.md`](docs/limitations.md).
 
 ## AI usage
 
-See `AI_USAGE.md` (TODO).
+See [`AI_USAGE.md`](AI_USAGE.md).

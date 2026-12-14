@@ -36,7 +36,9 @@ TOTAL_LABEL = re.compile(
 AMOUNT_ONLY = re.compile(rf"^{AMOUNT_VALUE}$", re.IGNORECASE)
 ANY_CURRENCY_AMOUNT = re.compile(rf"{CURRENCY}\s*([\d,]+(?:\.\d{{1,2}})?)", re.IGNORECASE)
 
-BILL_NUMBER = re.compile(r"^\s*(?:bill\s+no|invoice\s+no|receipt\s*#|receipt\s+no)\s*[:.]?\s*(\S.*?)\s*$", re.I)
+BILL_NUMBER = re.compile(
+    r"^\s*(?:bill\s+no|invoice\s+no|receipt\s*#|receipt\s+no)\s*[:.]?\s*(\S.*?)\s*$", re.I
+)
 GST_LINE = re.compile(r"^\s*(?:gstin(?:/uin)?|gst\s+no)\s*:?\s*(.*?)\s*$", re.IGNORECASE)
 DATE_LINE = re.compile(r"^\s*date\s*:\s*(.*?)\s*$", re.IGNORECASE)
 TIME_LINE = re.compile(r"^\s*(?:trip\s+start|time)\s*:\s*(.*?)\s*$", re.IGNORECASE)
@@ -50,8 +52,20 @@ LABELLED_LINE = re.compile(r"^\s*[A-Za-z][A-Za-z /#.&-]{1,30}\s*:")
 
 DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%y", "%d-%m-%Y", "%d/%m/%Y", "%d/%m/%y", "%d %b %Y", "%d %B %Y")
 OTHER_KEYWORDS = (
-    "laundry", "shopping", "souvenir", "gift", "movie", "cinema", "entertainment",
-    "spa", "salon", "flight", "airlines", "air ticket", "boarding pass", "gym",
+    "laundry",
+    "shopping",
+    "souvenir",
+    "gift",
+    "movie",
+    "cinema",
+    "entertainment",
+    "spa",
+    "salon",
+    "flight",
+    "airlines",
+    "air ticket",
+    "boarding pass",
+    "gym",
 )
 TRAIN_CLASSES = {"SL", "CC", "3A", "2A", "1A"}
 

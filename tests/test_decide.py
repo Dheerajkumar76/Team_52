@@ -2,7 +2,6 @@
 
 from decimal import Decimal
 
-
 from app import decide as d
 from app.llm import LLMUnavailable
 from app.rules import RuleResult, Status
@@ -77,7 +76,9 @@ Total: Rs 450
 
 
 def claim_with(*texts, **kw):
-    return make_claim(bills=[{"bill_id": f"B{i}", "raw_text": t} for i, t in enumerate(texts, 1)], **kw)
+    return make_claim(
+        bills=[{"bill_id": f"B{i}", "raw_text": t} for i, t in enumerate(texts, 1)], **kw
+    )
 
 
 def test_clean_claim_is_approved():
@@ -116,7 +117,11 @@ def test_llm_answer_is_used_for_unknown(monkeypatch):
 
     def fake(system, user):
         seen["user"] = user
-        return {"decision": "REJECT", "rule_id": "R6.1", "reason": "A shop purchase is not covered."}
+        return {
+            "decision": "REJECT",
+            "rule_id": "R6.1",
+            "reason": "A shop purchase is not covered.",
+        }
 
     monkeypatch.setattr(d, "chat_json", fake)
     decision = d.decide(claim_with(LAUNDRY_LIKE))
@@ -125,13 +130,17 @@ def test_llm_answer_is_used_for_unknown(monkeypatch):
 
 
 def test_llm_cannot_cite_a_rule_that_does_not_exist(monkeypatch):
-    monkeypatch.setattr(d, "chat_json", lambda s, u: {"decision": "REJECT", "rule_id": "R99.9", "reason": "x"})
+    monkeypatch.setattr(
+        d, "chat_json", lambda s, u: {"decision": "REJECT", "rule_id": "R99.9", "reason": "x"}
+    )
     decision = d.decide(claim_with(LAUNDRY_LIKE))
     assert decision.decision == DecisionLabel.NEEDS_INFO
 
 
 def test_llm_approve_is_recorded_as_r0(monkeypatch):
-    monkeypatch.setattr(d, "chat_json", lambda s, u: {"decision": "approve", "rule_id": "R6.1", "reason": "fine"})
+    monkeypatch.setattr(
+        d, "chat_json", lambda s, u: {"decision": "approve", "rule_id": "R6.1", "reason": "fine"}
+    )
     decision = d.decide(claim_with(LAUNDRY_LIKE))
     assert (decision.decision, decision.rule_id) == (DecisionLabel.APPROVE, "R0")
 
