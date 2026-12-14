@@ -6,47 +6,67 @@ The system reads expense bills, checks each claim against a reimbursement policy
 (`policy/policy.md`), and decides **APPROVE**, **REJECT** or **NEEDS_INFO**, citing the
 policy rule it relied on.
 
-> Status: initial setup. Sections marked TODO are filled in as the parts land.
-
 ## Quick start
 
-Requires Python 3.10+, Git and Docker.
+Requires Python 3.10+ (tested on 3.13), Git and Docker.
 
 ```bash
-copy .env.example .env            # Windows (macOS/Linux: cp). Then set the password and LLM keys
+cp .env.example .env              # Windows: copy .env.example .env; set password & LLM keys
 docker compose up -d db           # PostgreSQL with db/schema.sql applied
-python -m venv .venv
-.venv\Scripts\activate            # Windows (macOS/Linux: source .venv/bin/activate)
+python3 -m venv .venv
+source .venv/bin/activate         # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pytest                            # run all tests
 ```
 
-TODO: one command for data generation, split and load; running the API; running the evaluation.
+### Run the API
+
+```bash
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+# Swagger UI: http://localhost:8000/docs
+```
+
+Or run both PostgreSQL and the API together with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+### Run baseline and evaluation
+
+```bash
+# Baseline (majority class from labels, or keyword checker on claims JSON/JSONL)
+python -m eval.baseline --mode majority --labels data/labels/dev.csv --output predictions/baseline_dev.csv
+
+# One-command evaluation (accuracy, confusion matrix, rule-ID accuracy, accuracy by claim type)
+python -m eval.evaluate --labels data/labels/dev.csv --predictions predictions/dev_predictions.csv
+```
 
 ## Approach
 
-TODO (Member 2): extraction, rule checks, policy retrieval, LLM use, decision order.
+- **Shared contracts** (`app/schemas.py`): `ClaimInput`, `ExtractedBill`, `Decision`, and `PREDICTION_COLUMNS`.
+- **Hybrid decision pipeline** (`docs/architecture.md`): deterministic Python + PostgreSQL rules for arithmetic, date bounds, grade caps, and cross-claim checks (`R1.5` duplicates, `R2.1` daily meal caps), with LLM extraction/judgement reserved for unstructured bills and ambiguous cases.
+- **API & observability** (`app/main.py`, `docs/api.md`): FastAPI service with `POST /claims`, `GET /claims/{id}`, `GET /health`, `GET /version`, structured JSON decision logging, and `4xx`/`5xx` error handlers.
 
 ## Results
 
-TODO (Member 3): accuracy on the dev set and the sealed test set, next to the baseline.
+The evaluation harness (`eval/evaluate.py`, `eval/baseline.py`) is ready and covered by `tests/test_eval.py`. Dev and sealed-test metrics will be populated in [`docs/evaluation.md`](docs/evaluation.md) once Member 1's generated labels and Member 2's decision engine are merged.
 
 ## Data and database
 
-- Data generation and the sealed split: see `DATA.md` (TODO, Member 1).
-- Schema: `db/schema.sql`. Rationale and index evidence: `docs/data-model.md` and
-  `docs/query-plans/` (TODO, Member 1).
+- Data generation and the sealed split: see `DATA.md` (Member 1).
+- Schema: `db/schema.sql`. Rationale and index evidence: `docs/data-model.md` and `docs/query-plans/` (Member 1).
 
 ## Repository layout
 
-```
+```text
 policy/policy.md     numbered reimbursement rules
-app/                 schemas (shared contracts), db helper, extraction, rules, decision, API
+app/                 schemas (shared contracts), db helper, extraction, rules, decision, FastAPI app (main.py)
 db/                  schema.sql, indexes.sql, migrations
 scripts/             data generation, split, load, predict
-eval/                baseline and evaluation
-tests/               automated tests (pytest)
-docs/                architecture, data model, API, evaluation, runbook, limitations
+eval/                baseline.py and evaluate.py
+tests/               automated tests (pytest: test_schemas.py, test_api.py, test_eval.py)
+docs/                architecture, data model, api, evaluation, runbook, limitations
 predictions/         predictions for the sealed test set
 data/                generated data (gitignored except labels and the split manifest)
 ```
@@ -57,12 +77,12 @@ data/                generated data (gitignored except labels and the split mani
 | --- | --- | --- |
 | Member 1 | TODO | Data and database layer |
 | Member 2 | TODO | Extraction and decision engine |
-| Member 3 | TODO | API, evaluation, tests and docs |
+| Member 3 | TODO | API (`app/main.py`), evaluation (`eval/`), tests (`tests/`), Docker, CI (`.github/workflows/ci.yml`), and docs (`docs/`, `README.md`, `AI_USAGE.md`) |
 
 ## Known limitations
 
-TODO: see `docs/limitations.md`.
+See [`docs/limitations.md`](docs/limitations.md).
 
 ## AI usage
 
-See `AI_USAGE.md` (TODO).
+See [`AI_USAGE.md`](AI_USAGE.md).
