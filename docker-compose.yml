@@ -1,4 +1,4 @@
-# Local PostgreSQL for the Expense Claim Checker.
+# Local PostgreSQL and FastAPI service for the Expense Claim Checker.
 # Values come from .env (copy .env.example to .env first).
 # db/schema.sql runs automatically the first time the data volume is created.
 # To re-run it from scratch: docker compose down -v && docker compose up -d db
@@ -20,6 +20,30 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-claims}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-claims}
+      POLICY_VERSION: ${POLICY_VERSION:-2026.12-v1}
+      MODEL_VERSION: ${MODEL_VERSION:-dev}
+      GIT_SHA: ${GIT_SHA:-unknown}
+      LLM_PRIMARY_BASE_URL: ${LLM_PRIMARY_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
+      LLM_PRIMARY_API_KEY: ${LLM_PRIMARY_API_KEY:-}
+      LLM_PRIMARY_MODEL: ${LLM_PRIMARY_MODEL:-}
+      LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-https://api.groq.com/openai/v1}
+      LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 volumes:
   pgdata:
