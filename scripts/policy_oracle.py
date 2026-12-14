@@ -59,6 +59,11 @@ class BillFacts:
     nights_visible: bool = True
     travel_class: str | None = None
     line_items: list[str] = field(default_factory=list)
+    # Optional ground truth for the hard set, whose wording the keyword checks below
+    # cannot read (a drink named only by brand style, an airport named only "T2 Departures").
+    # None means: decide from the words, as for the main set.
+    has_alcohol: bool | None = None
+    at_transport_hub: bool | None = None
 
 
 @dataclass
@@ -119,13 +124,18 @@ def bill_issues(bill: BillFacts, claim: ClaimFacts, seen_keys: set) -> list[str]
         seen_keys.add(key)
 
     if bill.category == "meal":
-        if any(word in item.lower() for item in bill.line_items for word in ALCOHOL_WORDS):
+        alcohol = bill.has_alcohol
+        if alcohol is None:
+            alcohol = any(w in item.lower() for item in bill.line_items for w in ALCOHOL_WORDS)
+        if alcohol:
             issues.append("R2.2")
     elif bill.category == "cab":
         if not bill.time_visible or bill.bill_time is None:
             issues.append("R3.2")
         elif bill.bill_time < CAB_NIGHT_START and not (
-            is_transport_hub(bill.pickup) or is_transport_hub(bill.drop)
+            bill.at_transport_hub
+            if bill.at_transport_hub is not None
+            else is_transport_hub(bill.pickup) or is_transport_hub(bill.drop)
         ):
             issues.append("R3.1")
         if amount_known and bill.amount > CAB_TRIP_CAP:

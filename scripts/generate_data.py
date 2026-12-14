@@ -165,6 +165,14 @@ class Generator:
         self.history_rows: list[dict] = []
         self.history = HistoryIndex()
         self.used_dates: dict[str, set] = {}
+        # Vocabulary and settings on the instance, so scripts/generate_hard.py can swap them.
+        self.bill_prefix = "B"
+        self.trips_start, self.trips_end = TRIPS_START, TRIPS_END
+        self.cities = CITIES
+        self.meal_vendors, self.cab_vendors = MEAL_VENDORS, CAB_VENDORS
+        self.hotel_vendors, self.other_vendors = HOTEL_VENDORS, OTHER_VENDORS
+        self.food_items, self.alcohol_items = FOOD_ITEMS, ALCOHOL_ITEMS
+        self.local_places = LOCAL_PLACES
 
     # ----- helpers -----------------------------------------------------------------
 
@@ -188,7 +196,7 @@ class Generator:
 
     def next_bill_id(self) -> str:
         self.bill_counter += 1
-        return f"B{self.bill_counter:05d}"
+        return f"{self.bill_prefix}{self.bill_counter:05d}"
 
     def bill_number(self, prefix: str) -> str:
         return f"{prefix}-{self.rng.randint(1000, 99999)}"
@@ -242,10 +250,10 @@ class Generator:
 
     def pick_trip_dates(self, employee_id: str) -> tuple[date, date]:
         used = self.used_dates.setdefault(employee_id, set())
-        span = (TRIPS_END - TRIPS_START).days
+        span = (self.trips_end - self.trips_start).days
         for _ in range(200):
             length = self.rng.choice([1, 2, 2, 3, 3, 4])
-            start = TRIPS_START + timedelta(days=self.rng.randint(0, span))
+            start = self.trips_start + timedelta(days=self.rng.randint(0, span))
             days = {start + timedelta(days=d) for d in range(length)}
             if not days & used:
                 used |= days
@@ -253,12 +261,12 @@ class Generator:
         raise RuntimeError(f"no free trip dates for {employee_id}")
 
     def meal_bill(self, city: str, day: date, amount: Decimal) -> BillFacts:
-        state = CITIES[city][0]
-        items = self.rng.sample(FOOD_ITEMS, self.rng.randint(1, 3))
+        state = self.cities[city][0]
+        items = self.rng.sample(self.food_items, self.rng.randint(1, 3))
         return BillFacts(
             bill_id=self.next_bill_id(),
             category="meal",
-            vendor=self.rng.choice(MEAL_VENDORS),
+            vendor=self.rng.choice(self.meal_vendors),
             bill_number=self.bill_number("M"),
             bill_date=day,
             amount=amount,
@@ -268,23 +276,23 @@ class Generator:
         )
 
     def cab_bill(self, city: str, day: date) -> BillFacts:
-        _, airport, station = CITIES[city]
+        _, airport, station = self.cities[city]
         if self.rng.random() < 0.5:
             hub = self.rng.choice([airport, station])
             pickup, drop = (hub, "Hotel") if self.rng.random() < 0.5 else ("Hotel", hub)
             start = time(self.rng.randint(6, 20), self.rng.choice([0, 10, 25, 40, 55]))
         else:
-            pickup, drop = self.rng.choice(LOCAL_PLACES), "Hotel"
+            pickup, drop = self.rng.choice(self.local_places), "Hotel"
             start = time(self.rng.choice([21, 21, 22, 23]), self.rng.choice([5, 20, 35, 50]))
         amount = self.money(180, 1300)
         return BillFacts(
             bill_id=self.next_bill_id(),
             category="cab",
-            vendor=self.rng.choice(CAB_VENDORS),
+            vendor=self.rng.choice(self.cab_vendors),
             bill_number=self.bill_number("CB"),
             bill_date=day,
             amount=amount,
-            gstin=self.gstin(CITIES[city][0])
+            gstin=self.gstin(self.cities[city][0])
             if (amount >= 1000 or self.rng.random() < 0.5)
             else None,
             bill_time=start,
@@ -298,11 +306,11 @@ class Generator:
         return BillFacts(
             bill_id=self.next_bill_id(),
             category="hotel",
-            vendor=self.rng.choice(HOTEL_VENDORS),
+            vendor=self.rng.choice(self.hotel_vendors),
             bill_number=self.bill_number("H"),
             bill_date=end,
             amount=per_night * nights,
-            gstin=self.gstin(CITIES[city][0]),
+            gstin=self.gstin(self.cities[city][0]),
             nights=nights,
         )
 
@@ -329,7 +337,7 @@ class Generator:
         )
 
     def clean_trip(self, claim_id: str, emp: dict) -> tuple[ClaimFacts, str]:
-        city = self.rng.choice(list(CITIES))
+        city = self.rng.choice(list(self.cities))
         start, end = self.pick_trip_dates(emp["employee_id"])
         bills: list[BillFacts] = []
         if self.rng.random() < 0.5:
@@ -387,7 +395,7 @@ class Generator:
 
     def apply(self, scenario: str, claim: ClaimFacts, city: str) -> None:
         rng = self.rng
-        state = CITIES[city][0]
+        state = self.cities[city][0]
         if scenario == "clean_edge":
             edge = rng.choice(["meal_at_cap", "cab_at_21", "hotel_approved", "gst_just_below"])
             if edge == "meal_at_cap":
@@ -399,7 +407,11 @@ class Generator:
                 claim.bills.append(self.meal_bill(city, claim.travel_start, cap - first))
             elif edge == "cab_at_21":
                 cab = self.ensure(claim, city, "cab")
-                cab.bill_time, cab.pickup, cab.drop = time(21, 0), rng.choice(LOCAL_PLACES), "Hotel"
+                cab.bill_time, cab.pickup, cab.drop = (
+                    time(21, 0),
+                    rng.choice(self.local_places),
+                    "Hotel",
+                )
             elif edge == "hotel_approved":
                 hotel = self.ensure(claim, city, "hotel")
                 hotel.amount = self.money(4300, 7500) * hotel.nights
@@ -459,16 +471,16 @@ class Generator:
             self.add_history(
                 claim.employee_id,
                 meal.bill_date,
-                rng.choice(MEAL_VENDORS),
+                rng.choice(self.meal_vendors),
                 self.bill_number("M"),
                 past,
                 "meal",
             )
         elif scenario == "alcohol":
-            self.ensure(claim, city, "meal").line_items.append(rng.choice(ALCOHOL_ITEMS))
+            self.ensure(claim, city, "meal").line_items.append(rng.choice(self.alcohol_items))
         elif scenario == "cab_daytime":
             cab = self.ensure(claim, city, "cab")
-            cab.pickup, cab.drop = rng.choice(LOCAL_PLACES), "Client office"
+            cab.pickup, cab.drop = rng.choice(self.local_places), "Client office"
             cab.bill_time = rng.choice([time(20, 45), time(11, 30), time(15, 10), time(18, 40)])
         elif scenario == "cab_no_time":
             self.ensure(claim, city, "cab").time_visible = False
@@ -487,7 +499,7 @@ class Generator:
             train.travel_class = rng.choice([c for c, r in TRAIN_CLASS_RANK.items() if r > allowed])
             train.amount, train.gstin = self.money(1500, 3900), self.gstin("07")
         elif scenario == "other_expense":
-            vendor, items = rng.choice(OTHER_VENDORS)
+            vendor, items = rng.choice(self.other_vendors)
             amount = self.money(300, 1800)
             claim.bills.append(
                 BillFacts(
