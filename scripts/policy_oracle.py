@@ -15,7 +15,12 @@ from decimal import Decimal
 
 GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 
-MEAL_CAP = {"G1": Decimal("800"), "G2": Decimal("800"), "G3": Decimal("1200"), "G4": Decimal("1200")}
+MEAL_CAP = {
+    "G1": Decimal("800"),
+    "G2": Decimal("800"),
+    "G3": Decimal("1200"),
+    "G4": Decimal("1200"),
+}
 HOTEL_NIGHT_LIMIT = Decimal("4000")
 CAB_TRIP_CAP = Decimal("1500")
 GST_THRESHOLD = Decimal("1000")
@@ -128,7 +133,11 @@ def bill_issues(bill: BillFacts, claim: ClaimFacts, seen_keys: set) -> list[str]
     elif bill.category == "hotel":
         if not bill.nights_visible or not bill.nights:
             issues.append("R4.3")
-        elif amount_known and bill.amount / bill.nights > HOTEL_NIGHT_LIMIT and not claim.prior_approval_id:
+        elif (
+            amount_known
+            and bill.amount / bill.nights > HOTEL_NIGHT_LIMIT
+            and not claim.prior_approval_id
+        ):
             issues.append("R4.2")
     elif bill.category == "train":
         rank = TRAIN_CLASS_RANK.get(bill.travel_class or "", 99)
