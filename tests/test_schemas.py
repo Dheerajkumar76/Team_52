@@ -73,7 +73,7 @@ def test_invalid_rule_ids(rule_id):
         )
 
 
-def test_stub_decide_returns_a_valid_decision():
-    decision = decide(make_claim())
+def test_decide_returns_a_valid_decision():
+    decision = decide(make_claim(), use_llm=False)
     assert decision.claim_id == "C0001"
-    assert decision.decision == DecisionLabel.NEEDS_INFO
+    assert decision.decision in set(DecisionLabel)

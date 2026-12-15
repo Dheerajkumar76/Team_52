@@ -69,9 +69,21 @@ python -m eval.evaluate --labels data/labels/dev.csv --predictions predictions/d
 
 ## Approach
 
-- **Shared contracts** (`app/schemas.py`): `ClaimInput`, `ExtractedBill`, `Decision`, and `PREDICTION_COLUMNS`.
-- **Hybrid decision pipeline** (`docs/architecture.md`): deterministic Python + PostgreSQL rules for arithmetic, date bounds, grade caps, and cross-claim checks (`R1.5` duplicates, `R2.1` daily meal caps), with LLM extraction/judgement reserved for unstructured bills and ambiguous cases.
-- **API & observability** (`app/main.py`, `docs/api.md`): FastAPI service with `POST /claims`, `GET /claims/{id}`, `GET /health`, `GET /version`, structured JSON decision logging, and `4xx`/`5xx` error handlers.
+A hybrid: deterministic code decides whatever is arithmetic, and the LLM is used only where code cannot.
+Full pipeline and the rule-or-LLM reason for each step: `docs/architecture.md`.
+
+1. **Extraction** (`app/extract.py`): regex first for labelled fields; an LLM call (`app/llm.py`,
+   Gemini primary, Groq fallback on a 429, temperature 0, prompt-hash cache) fills only critical gaps,
+   and every value it returns must appear in the bill text. Anything unreadable goes to `missing_fields`.
+2. **Rules** (`app/rules.py`): one function per policy rule returning pass, fail or unknown. Duplicates
+   (R1.5) and the daily meal cap (R2.1) are SQL against PostgreSQL, not Python loops.
+3. **Retrieval** (`app/retrieve.py`): one chunk per policy rule, ranked with PostgreSQL full-text search.
+4. **Decision** (`app/decide.py`): duplicate REJECT, then missing fields to NEEDS_INFO, then the lowest
+   failing rule to REJECT, else APPROVE. The LLM, shown only the retrieved rules, judges just the cases a
+   rule marks unknown. Each decision and its audit record are stored.
+5. **Predictions**: `python -m scripts.predict --split dev`; the sealed test needs `--final`.
+
+**API and observability** (`app/main.py`, `docs/api.md`): FastAPI service with `POST /claims`, `GET /claims/{id}`, `GET /health`, `GET /version`, structured JSON decision logging, and `4xx`/`5xx` error handlers.
 
 ## Results
 
@@ -101,9 +113,9 @@ data/                generated data (gitignored except labels and the split mani
 
 | Member | GitHub | Built |
 | --- | --- | --- |
-| Member 1 | TODO | Data and database layer |
-| Member 2 | TODO | Extraction and decision engine |
-| Member 3 | TODO | API (`app/main.py`), evaluation (`eval/`), tests (`tests/`), Docker, CI (`.github/workflows/ci.yml`), and docs (`docs/`, `README.md`, `AI_USAGE.md`) |
+| Member 1 | [Dheerajkumar76](https://github.com/Dheerajkumar76) | Policy, synthetic data (main and hard sets), sealed splits, PostgreSQL schema, migration, loader, repository layer, indexes with query-plan evidence (`policy/`, `scripts/`, `db/`, `app/repository.py`, `DATA.md`, `docs/data-model.md`) |
+| Member 2 | [GIRISHKUMAR020106](https://github.com/GIRISHKUMAR020106) | Extraction and decision engine |
+| Member 3 | [sanjjiiev](https://github.com/sanjjiiev) | API (`app/main.py`), evaluation (`eval/`), tests (`tests/`), Docker, CI (`.github/workflows/ci.yml`), and docs (`docs/`, `README.md`, `AI_USAGE.md`) |
 
 ## Known limitations
 

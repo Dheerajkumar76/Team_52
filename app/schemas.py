@@ -96,6 +96,8 @@ class ExtractedBill(BaseModel):
     category: Category | None = None
     gst_number: str | None = None
     travel_class: str | None = None  # train bills (R5)
+    pickup: str | None = None  # cab bills: R3.1 needs to know about airports and stations
+    drop: str | None = None
     nights: int | None = Field(default=None, ge=1)  # hotel bills (R4)
     line_items: list[str] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
