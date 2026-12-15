@@ -2,8 +2,13 @@
 
 extract(bill) -> ExtractedBill reads one bill (text or PDF) in two steps:
 
-1. Regex for everything that has a clear label ("Date:", "Total Amount:", "GSTIN:" ...).
-   This is deterministic and covers clean bills with no LLM call.
+1. Regex. Clean bills put each field on a labelled line ("Date:", "Total Amount:"), but real
+   bills do not: the date can sit inside a "Bill No ... Dt 13-Jul-2026" line, the total can be
+   "NET PAYABLE Rs.525.OO" or "1055/-", and the category is often never stated. So dates and
+   totals are found wherever they appear, and each field has a few accepted layouts. A date
+   is only taken as the bill date when it is labelled as one (Date, Dt, Dated, Date of
+   Journey) or starts a line; "Booked on", "Arrival" and "Departure" dates are never used.
+   This is deterministic and needs no LLM call.
 2. Only if a critical field is still missing (vendor, date, amount, category), one LLM
    call with a strict JSON schema. Every value the model returns is checked against the
    bill text before it is accepted: a value that does not appear on the bill is dropped.
@@ -26,38 +31,106 @@ from app.schemas import BillInput, Category, ExtractedBill
 
 log = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------- amounts
+
 CURRENCY = r"(?:Rs\.?|₹|INR)"
-AMOUNT_VALUE = rf"(?:{CURRENCY})?\s*([\d,]+(?:\.\d{{1,2}})?)"
+# Digits, with the letter O accepted for a zero: OCR reads "874.00" as "874.OO".
+NUMBER = r"[\dO][\dO,]*(?:\.[\dO]{1,2})?"
+AMOUNT_ONLY = re.compile(rf"^(?:{CURRENCY}\s*)*(?P<num>{NUMBER})(?:\s*/-)?$", re.IGNORECASE)
+ANY_CURRENCY_AMOUNT = re.compile(rf"(?<![A-Za-z]){CURRENCY}\s*({NUMBER})", re.IGNORECASE)
+# A value that was meant to be an amount (so a total that cannot be parsed is "unclear").
+AMOUNT_LIKE = re.compile(r"^(?:Rs|INR|₹|[\d#?~*])", re.IGNORECASE)
 TOTAL_LABEL = re.compile(
-    r"^\s*(?:grand\s+total|total\s+amount|net\s+amount|amount\s+payable|amount\s+due|total)"
-    r"\s*:?\s*(?P<value>.*?)\s*$",
+    r"^\s*(?:grand\s+(?:total|ttl)|total\s+amount|net\s+(?:amount|payable)"
+    r"|(?:amount|amt)\s+(?:payable|due|received|paid)|bill\s+amount|total)\b"
+    r"(?:\s*\((?:inr|rs\.?)\))?(?:\s+(?:inr|rs\.?)(?=[\s\d]|$))?\s*:?\s*(?P<value>.*?)\s*$",
     re.IGNORECASE,
 )
-AMOUNT_ONLY = re.compile(rf"^{AMOUNT_VALUE}$", re.IGNORECASE)
-ANY_CURRENCY_AMOUNT = re.compile(rf"{CURRENCY}\s*([\d,]+(?:\.\d{{1,2}})?)", re.IGNORECASE)
+
+# ---------------------------------------------------------------- labelled lines
 
 BILL_NUMBER = re.compile(
-    r"^\s*(?:bill\s+no|invoice\s+no|receipt\s*#|receipt\s+no)\s*[:.]?\s*(\S.*?)\s*$", re.I
+    r"^\s*(?:bill\s*no|invoice\s*no|inv(?:oice)?|receipt(?:\s*no)?)\s*[#.:]*\s*"
+    r"(?P<value>[A-Za-z0-9][\w/-]*)",
+    re.IGNORECASE,
 )
-GST_LINE = re.compile(r"^\s*(?:gstin(?:/uin)?|gst\s+no)\s*:?\s*(.*?)\s*$", re.IGNORECASE)
-DATE_LINE = re.compile(r"^\s*date\s*:\s*(.*?)\s*$", re.IGNORECASE)
-TIME_LINE = re.compile(r"^\s*(?:trip\s+start|time)\s*:\s*(.*?)\s*$", re.IGNORECASE)
-PICKUP_LINE = re.compile(r"^\s*pickup\s*:\s*(.*?)\s*$", re.IGNORECASE)
-DROP_LINE = re.compile(r"^\s*drop\s*:\s*(.*?)\s*$", re.IGNORECASE)
+# "No.CB-9041" at the start of a line or right after a date ("11 Jul 2026 No.CB-9041"). Not an
+# address ("H.No. 015", "Shop No. 12") and not "GST Reg No. 27ABC..." (skipped by line).
+BILL_NUMBER_NO_DOT = re.compile(r"(?:^|(?<=\d)\s+)No\.\s*([A-Z0-9][\w/-]*\d[\w/-]*)")
+BILL_NUMBER_REF = re.compile(r"^\s*ref\s*[#.:]*\s*(?P<value>[A-Za-z0-9][\w/-]*)", re.IGNORECASE)
+GST_LINE = re.compile(
+    r"^\s*(?:gstin(?:\s*/\s*uin)?|gst(?:\s+reg(?:istration)?)?(?:\s*(?:no\.?|#))?)"
+    r"\s*[:#]?\s*(?P<value>.*?)\s*$",
+    re.IGNORECASE,
+)
+TIME_LINE = re.compile(
+    r"^\s*(?:trip\s+start|pick-?up\s+at|journey\s+began|start\s+time|time(?=\s*:))\s*:?\s*"
+    r"(?P<value>.*?)\s*$",
+    re.IGNORECASE,
+)
+PICKUP_LINE = re.compile(r"^\s*(?:pickup|from)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+DROP_LINE = re.compile(r"^\s*(?:drop|to)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+CAB_HIRE_LINE = re.compile(r"\bcab\s+hire\s+from\s+(.+)\s+to\s+(.+?)\.?\s*$", re.IGNORECASE)
 CLASS_LINE = re.compile(r"^\s*class\s*:\s*(.*?)\s*$", re.IGNORECASE)
-CHECKIN_LINE = re.compile(r"^\s*check-?in\s*:\s*(.*?)\s*$", re.IGNORECASE)
-CHECKOUT_LINE = re.compile(r"^\s*check-?out\s*:\s*(.*?)\s*$", re.IGNORECASE)
-NIGHTS_LINE = re.compile(r"^\s*(?:room\s+nights|nights)\s*:\s*(\d+)\s*$", re.IGNORECASE)
+CHECKIN_LINE = re.compile(r"^\s*(?:check-?in|arrival)\b\s*:?\s*(.*?)\s*$", re.IGNORECASE)
+CHECKOUT_LINE = re.compile(r"^\s*(?:check-?out|departure)\b\s*:?\s*(.*?)\s*$", re.IGNORECASE)
+NIGHTS_LINE = re.compile(
+    r"^\s*(?:room\s+nights|nights|no\.?\s+of\s+nights)\s*:\s*(\d+)\b", re.IGNORECASE
+)
+STAY_LINE = re.compile(r"^\s*stay\s*:\s*(\d+)\s*n(?:ights?)?\b", re.IGNORECASE)
+ITEMS_HEADER = re.compile(r"^\s*items?\s*(?::|\s+qty\b)", re.IGNORECASE)
+ITEM_PRICE_TAIL = re.compile(r"\s+\d+\s*x\s*[\d,]+(?:\.\d+)?$", re.IGNORECASE)
+TAX_LINE = re.compile(r"^\s*(?:sub\s*total|[cs]gst|igst|round)", re.IGNORECASE)
 LABELLED_LINE = re.compile(r"^\s*[A-Za-z][A-Za-z /#.&-]{1,30}\s*:")
 
-DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%y", "%d-%m-%Y", "%d/%m/%Y", "%d/%m/%y", "%d %b %Y", "%d %B %Y")
+# ---------------------------------------------------------------- vendor
+
+# Header lines that are not a business name.
+TITLE_LINE = re.compile(
+    r"^(?:tax\s+invoice|cash\s+(?:bill|memo)|invoice|receipt|bill|e-?reservation\s+slip)$",
+    re.IGNORECASE,
+)
+# Lines that begin with a field label, so the line is not the vendor.
+NOT_VENDOR = re.compile(
+    r"^(?:(?:pnr|ref|ph|phone|tel)\b|gst\w*\s*[:#./]|(?:date|dt)\b|inv(?:oice)?\s*(?:no|[#:.])"
+    r"|bill\s*(?:no|[#:])|receipt\s*(?:no|[#:])|booked\b|class\b|train\s+\d)",
+    re.IGNORECASE,
+)
+
+# ---------------------------------------------------------------- dates
+
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_YEAR = r"(?:'\d{2}|\d{4}|\d{2})"
+# Every date layout seen on bills: 2026-08-03, 03/08/2026, 03.08.2026, 03-08-26, 3 Aug 2026,
+# 03-Aug-2026, 3rd Aug '26, Aug 3, 2026. Day before month, as in India.
+DATE_RE = re.compile(
+    r"(?<![\d.])(?:"
+    r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"
+    r"|\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?[ -]{_MONTH}[ ,\-]*{_YEAR}"
+    rf"|{_MONTH} \d{{1,2}}(?:st|nd|rd|th)?,? (?:'\d{{2}}|\d{{4}})"
+    r")(?!\d)",
+    re.IGNORECASE,
+)
+# parse_date() turns every separator into "-" and every month name into three letters first.
+DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d-%b-%Y", "%b-%d-%Y", "%d-%m-%y", "%d-%b-%y")
+DATE_LABEL = re.compile(r"\b(?:date|dt|dated|journey)\b", re.IGNORECASE)
+NOT_BILL_DATE = re.compile(
+    r"\b(?:booked|booking)\b|^\s*(?:arrival|departure|check-?in|check-?out)\b", re.IGNORECASE
+)
+
+# ---------------------------------------------------------------- category
+
 OTHER_KEYWORDS = (
     "laundry",
+    "dry clean",
     "shopping",
     "souvenir",
     "gift",
     "movie",
     "cinema",
+    "multiplex",
+    "theatre",
     "entertainment",
     "spa",
     "salon",
@@ -66,6 +139,27 @@ OTHER_KEYWORDS = (
     "air ticket",
     "boarding pass",
     "gym",
+    "garment",
+    "apparel",
+    "clothing",
+    "boutique",
+    "electronics",
+    "gadget",
+    "jewel",
+)
+TRAIN_SIGNALS = re.compile(r"\bpnr\b|e-?reservation|date of journey|passenger\s*:", re.IGNORECASE)
+CAB_SIGNALS = re.compile(
+    r"^\s*(?:pickup\s*:|trip\s+start\s*:|pick-?up\s+at\b|journey\s+began\b|start\s+time\b"
+    r"|from\s*:|dist(?:ance)?\s*:?\s*[\d.]+\s*km)|\bcab\s+hire\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+HOTEL_SIGNALS = re.compile(
+    r"^\s*(?:check-?in\s*:|room\s+nights\s*:|room\s+type\s*:|arrival\b|stay\s*:|no\.?\s+of\s+nights"
+    r"|room\s+tariff)|\bcheck-?out\s+time\b|\broom\s+\d{2,4}\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+MEAL_SIGNALS = re.compile(
+    r"^\s*(?:items?\s*:|item\s+qty\b)|\btbl\s*\d|\btable\s*(?:no\.?\s*)?\d", re.I | re.MULTILINE
 )
 TRAIN_CLASSES = {"SL", "CC", "3A", "2A", "1A"}
 
@@ -89,18 +183,56 @@ def read_text(bill: BillInput) -> str:
         return ""
 
 
+def clean_text(text: str) -> str:
+    """One space between words and no padding, so uneven OCR spacing cannot break a pattern."""
+    return "\n".join(re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines())
+
+
 def parse_date(value: str) -> date | None:
-    value = value.strip()
+    s = value.strip().lower()
+    s = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", s)  # 4th -> 4
+    s = re.sub(r"'(\d{2})\b", r"20\1", s)  # '26 -> 2026
+    s = re.sub(r"[a-z]+", lambda m: m.group(0)[:3], s)  # august, sept -> aug, sep
+    s = re.sub(r"[\s,./-]+", "-", s).strip("-")
     for fmt in DATE_FORMATS:
         try:
-            return datetime.strptime(value, fmt).date()
+            return datetime.strptime(s, fmt).date()
         except ValueError:
             continue
     return None
 
 
+def dates_in(text: str) -> list[date]:
+    """Every valid date printed in text, in order."""
+    found = (parse_date(m.group()) for m in DATE_RE.finditer(text))
+    return [d for d in found if d is not None]
+
+
+def find_bill_date(lines: list[str]) -> date | None:
+    """The bill date: a date labelled Date, Dt, Dated or Date of Journey, else one that starts a
+    line. Booking, arrival and departure dates are other facts and are never used."""
+    leading: date | None = None
+    for line in lines:
+        match = DATE_RE.search(line)
+        if not match or NOT_BILL_DATE.search(line):
+            continue
+        parsed = parse_date(match.group())
+        if parsed is None:
+            continue
+        prefix = line[: match.start()]
+        if DATE_LABEL.search(prefix):
+            return parsed
+        if leading is None and not prefix.strip():
+            leading = parsed
+    return leading
+
+
 def parse_time(value: str) -> time | None:
     match = re.search(r"(\d{1,2}):(\d{2})\s*(AM|PM)?", value, re.IGNORECASE)
+    if not match:
+        match = re.search(r"\b(\d{1,2})\.(\d{2})\s*(?:hrs?\b)()", value, re.IGNORECASE)
+    if not match:
+        match = re.fullmatch(r"\s*(\d{2})(\d{2})\s*(?:hrs?)?()\s*", value, re.IGNORECASE)
     if not match:
         return None
     hour, minute, meridiem = int(match.group(1)), int(match.group(2)), match.group(3)
@@ -115,10 +247,11 @@ def parse_time(value: str) -> time | None:
 
 def parse_amount(value: str) -> Decimal | None:
     match = AMOUNT_ONLY.match(value.strip())
-    if not match:
+    if not match or not re.search(r"\d", match.group("num")):
         return None
     try:
-        amount = Decimal(match.group(1).replace(",", "")).quantize(Decimal("0.01"))
+        text = match.group("num").upper().replace("O", "0").replace(",", "")
+        amount = Decimal(text).quantize(Decimal("0.01"))
     except InvalidOperation:
         return None
     return amount if amount > 0 else None
@@ -133,12 +266,14 @@ def find_amount(lines: list[str]) -> tuple[Decimal | None, bool]:
         match = TOTAL_LABEL.match(line)
         if not match:
             continue
-        labelled = True
-        amount = parse_amount(match.group("value"))
-        if amount is None:
-            unreadable = True
-        else:
+        value = match.group("value")
+        amount = parse_amount(value)
+        if amount is not None:
             totals.add(amount)
+            labelled = True
+        elif AMOUNT_LIKE.match(value):
+            unreadable = True
+            labelled = True
     if len(totals) > 1 or (unreadable and not totals):
         return None, True
     if len(totals) == 1:
@@ -153,12 +288,23 @@ def find_amount(lines: list[str]) -> tuple[Decimal | None, bool]:
 
 
 def find_vendor(lines: list[str]) -> str | None:
-    """The vendor is the header line. An address line (street, city) is not a vendor."""
-    for line in lines[:2]:
+    """The vendor is the first header line that is not a title such as TAX INVOICE. A line that
+    is an address, a field or an amount is not a vendor."""
+    inspected = 0
+    for line in lines:
         line = line.strip()
-        if not line:
+        if not line or TITLE_LINE.match(line):
             continue
-        if "," in line or ":" in line or re.match(rf"^{CURRENCY}?\s*[\d,.]+$", line):
+        inspected += 1
+        if inspected > 1:
+            break
+        if (
+            "," in line
+            or ":" in line
+            or NOT_VENDOR.match(line)
+            or DATE_RE.search(line)
+            or re.match(rf"^{CURRENCY}?\s*[\d,.]+$", line)
+        ):
             return None
         return line
     return None
@@ -166,13 +312,13 @@ def find_vendor(lines: list[str]) -> str | None:
 
 def find_category(text: str, lines: list[str]) -> Category | None:
     lowered = text.lower()
-    if any(CLASS_LINE.match(line) for line in lines) or "passenger:" in lowered:
+    if any(CLASS_LINE.match(line) for line in lines) or TRAIN_SIGNALS.search(text):
         return Category.TRAIN
-    if "pickup:" in lowered or "trip start:" in lowered:
+    if CAB_SIGNALS.search(text):
         return Category.CAB
-    if "check-in:" in lowered or "room nights:" in lowered or "room type:" in lowered:
+    if HOTEL_SIGNALS.search(text):
         return Category.HOTEL
-    if re.search(r"^\s*items\s*:", text, re.IGNORECASE | re.MULTILINE):
+    if MEAL_SIGNALS.search(text):
         return Category.MEAL
     if any(word in lowered for word in OTHER_KEYWORDS):
         return Category.OTHER
@@ -183,52 +329,99 @@ def find_line_items(lines: list[str]) -> list[str]:
     items: list[str] = []
     inside = False
     for line in lines:
-        if re.match(r"^\s*items\s*:", line, re.IGNORECASE):
+        if ITEMS_HEADER.match(line):
             inside = True
             continue
         if inside:
-            if TOTAL_LABEL.match(line) or LABELLED_LINE.match(line) or not line.strip():
+            if (
+                TOTAL_LABEL.match(line)
+                or TAX_LINE.match(line)
+                or LABELLED_LINE.match(line)
+                or not line.strip()
+            ):
                 break
-            items.append(line.strip())
+            items.append(ITEM_PRICE_TAIL.sub("", line.strip()))
     return items
 
 
+def normalise_class(raw: str) -> str | None:
+    """Map what a ticket prints ("AC 3 Tier", "SECOND AC", "Sleeper (SL)") to SL/CC/3A/2A/1A.
+    Something unfamiliar is kept as printed, so the class rule can send it for review."""
+    value = re.split(r"\s+coach\b", raw.strip(), flags=re.IGNORECASE)[0].strip()
+    if value.upper() in TRAIN_CLASSES:
+        return value.upper()
+    low = value.lower()
+    if re.search(r"sleeper|\bsl\b", low):
+        return "SL"
+    if re.search(r"chair|\bcc\b", low):
+        return "CC"
+    if re.search(r"\b3\s*(?:ac|a|tier)\b|third", low):
+        return "3A"
+    if re.search(r"\b2\s*(?:ac|a|tier)\b|second\s+ac", low):
+        return "2A"
+    if re.search(r"\b1\s*(?:ac|a|tier)\b|first", low):
+        return "1A"
+    return value.upper() or None
+
+
+def first_date(value: str) -> date | None:
+    found = dates_in(value)
+    return found[0] if found else None
+
+
 def find_nights(lines: list[str]) -> int | None:
+    """Nights printed as a count, or counted from the arrival and departure dates."""
     check_in = check_out = None
     for line in lines:
-        if match := NIGHTS_LINE.match(line):
+        if match := (NIGHTS_LINE.match(line) or STAY_LINE.match(line)):
             return int(match.group(1)) or None
         if match := CHECKIN_LINE.match(line):
-            check_in = parse_date(match.group(1))
+            check_in = first_date(match.group(1)) or check_in
         if match := CHECKOUT_LINE.match(line):
-            check_out = parse_date(match.group(1))
+            check_out = first_date(match.group(1)) or check_out
     if check_in and check_out and check_out > check_in:
         return (check_out - check_in) // timedelta(days=1)
     return None
 
 
+def find_bill_number(lines: list[str]) -> str | None:
+    for line in lines:
+        if match := BILL_NUMBER.match(line):
+            return match.group("value")
+    for line in lines:
+        if GST_LINE.match(line):
+            continue
+        if match := BILL_NUMBER_NO_DOT.search(line):
+            return match.group(1)
+    for line in lines:
+        if match := BILL_NUMBER_REF.match(line):
+            return match.group("value")
+    return None
+
+
 def regex_extract(bill_id: str, text: str) -> ExtractedBill:
-    lines = [line for line in text.splitlines()]
+    text = clean_text(text)
+    lines = text.splitlines()
     fields: dict = {"bill_id": bill_id}
     fields["vendor"] = find_vendor(lines)
     fields["category"] = find_category(text, lines)
+    fields["bill_number"] = find_bill_number(lines)
+    fields["bill_date"] = find_bill_date(lines)
 
     for line in lines:
-        if match := BILL_NUMBER.match(line):
-            fields.setdefault("bill_number", match.group(1))
-        elif match := GST_LINE.match(line):
-            fields.setdefault("gst_number", match.group(1) or None)
-        elif match := DATE_LINE.match(line):
-            fields.setdefault("bill_date", parse_date(match.group(1)))
+        if match := GST_LINE.match(line):
+            fields.setdefault("gst_number", match.group("value") or None)
         elif match := TIME_LINE.match(line):
-            fields.setdefault("bill_time", parse_time(match.group(1)))
+            fields.setdefault("bill_time", parse_time(match.group("value")))
         elif match := PICKUP_LINE.match(line):
-            fields["pickup"] = match.group(1) or None
+            fields.setdefault("pickup", match.group(1) or None)
         elif match := DROP_LINE.match(line):
-            fields["drop"] = match.group(1) or None
+            fields.setdefault("drop", match.group(1) or None)
+        elif match := CAB_HIRE_LINE.search(line):
+            fields.setdefault("pickup", match.group(1).strip())
+            fields.setdefault("drop", match.group(2).strip())
         elif match := CLASS_LINE.match(line):
-            travel_class = match.group(1).strip().upper()
-            fields["travel_class"] = travel_class or None
+            fields["travel_class"] = normalise_class(match.group(1))
     fields["line_items"] = find_line_items(lines)
     fields["amount"], unclear = find_amount(lines)
     if fields["category"] == Category.HOTEL:
@@ -246,7 +439,8 @@ LLM_SYSTEM = (
     '"vendor", "bill_number", "bill_date", "amount", "category". '
     "Rules: copy values exactly as printed on the bill; use null for anything that is not "
     "printed or not readable; never guess or infer. vendor is the business name (a street "
-    "or city is not a vendor). bill_date is YYYY-MM-DD. amount is the single total as a "
+    "or city is not a vendor). bill_date is the date of the bill or journey, not a booking, "
+    "arrival or departure date, written YYYY-MM-DD. amount is the single total as a "
     "number without currency or commas; if the bill shows different totals, use null. "
     'category is one of "meal", "cab", "hotel", "train", "other".'
 )
@@ -260,11 +454,8 @@ def _grounded(value, text: str, kind: str):
         return str(value).strip() if str(value).strip().lower() in text.lower() else None
     if kind == "date":
         parsed = parse_date(str(value))
-        if not parsed:
-            return None
-        printed = {parsed.strftime(fmt) for fmt in DATE_FORMATS}
-        printed |= {p.lstrip("0") for p in printed}  # "3 Nov 2026" for "03 Nov 2026"
-        return parsed if any(p in text for p in printed) else None
+        # The model answers YYYY-MM-DD; the bill may print it in any layout.
+        return parsed if parsed and parsed in dates_in(text) else None
     if kind == "amount":
         try:
             amount = Decimal(str(value).replace(",", "")).quantize(Decimal("0.01"))
@@ -349,7 +540,7 @@ def finalise(result: ExtractedBill) -> ExtractedBill:
 
 
 def extract(bill: BillInput, use_llm: bool = True) -> ExtractedBill:
-    text = read_text(bill)
+    text = clean_text(read_text(bill))
     if not text.strip():
         return ExtractedBill(
             bill_id=bill.bill_id,

@@ -24,6 +24,8 @@ pytest                            # run all tests
 ```bash
 python -m scripts.generate_data     # synthetic claims, bills, 50k history, labels (seed 52)
 python -m scripts.split --verify    # confirms the sealed test claims match the manifest
+python -m scripts.generate_hard     # the hard held-out set: messier bills (see DATA.md)
+python -m scripts.split --set hard --verify
 ```
 
 ### Load the data into PostgreSQL
@@ -79,13 +81,23 @@ Full pipeline and the rule-or-LLM reason for each step: `docs/architecture.md`.
 4. **Decision** (`app/decide.py`): duplicate REJECT, then missing fields to NEEDS_INFO, then the lowest
    failing rule to REJECT, else APPROVE. The LLM, shown only the retrieved rules, judges just the cases a
    rule marks unknown. Each decision and its audit record are stored.
-5. **Predictions**: `python -m scripts.predict --split dev`; the sealed test needs `--final`.
+5. **Predictions**: `python -m scripts.predict --split dev` (add `--set hard` for the hard set); a
+   sealed test needs `--final`.
 
 API and observability (`app/main.py`, `docs/api.md`): FastAPI service with `POST /claims`, `GET /claims/{id}`, `GET /health`, `GET /version`, structured JSON decision logging, and `4xx`/`5xx` error handlers. Shared contracts live in `app/schemas.py` (`ClaimInput`, `ExtractedBill`, `Decision`, `PREDICTION_COLUMNS`).
 
 ## Results
 
-The evaluation harness (`eval/evaluate.py`, `eval/baseline.py`) is ready and covered by `tests/test_eval.py`. Dev and sealed-test metrics will be populated in [`docs/evaluation.md`](docs/evaluation.md) once Member 1's generated labels and Member 2's decision engine are merged.
+Decision accuracy of the engine (rules and regex, no LLM calls; details in
+[`docs/evaluation.md`](docs/evaluation.md) and the hard set in `DATA.md`):
+
+| Set | Dev | Sealed test |
+| --- | --- | --- |
+| Main | 100% (90/90) | 100% (40/40) |
+| Hard | 100% (30/30) | 100% (50/50) |
+
+Both sets are synthetic and share one generator, so these numbers show robustness to layout
+noise, not to unseen vendors or wording.
 
 ## Data and database
 

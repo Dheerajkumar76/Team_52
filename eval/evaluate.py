@@ -115,8 +115,7 @@ def evaluate(
     rule_correct = 0
 
     confusion: dict[str, dict[str, int]] = {
-        true_lbl: {pred_lbl: 0 for pred_lbl in LABELS_ORDER}
-        for true_lbl in LABELS_ORDER
+        true_lbl: {pred_lbl: 0 for pred_lbl in LABELS_ORDER} for true_lbl in LABELS_ORDER
     }
 
     by_type_stats: dict[str, dict[str, int]] = defaultdict(
@@ -206,8 +205,7 @@ def format_report(metrics: dict[str, Any]) -> str:
     lines.append("-" * len(header))
     for true_lbl in LABELS_ORDER:
         row_vals = " ".join(
-            f"{metrics['confusion_matrix'][true_lbl][pred_lbl]:>10}"
-            for pred_lbl in LABELS_ORDER
+            f"{metrics['confusion_matrix'][true_lbl][pred_lbl]:>10}" for pred_lbl in LABELS_ORDER
         )
         lines.append(f"{true_lbl:<14} {row_vals}")
     lines.append("")

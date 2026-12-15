@@ -245,3 +245,196 @@ def test_llm_crash_does_not_break_extraction(monkeypatch):
 
     monkeypatch.setattr(ex, "chat_json", broken)
     assert ex.extract(bill(no_vendor())).amount == Decimal("1476.25")
+
+
+# ---- messy real-world layouts (the hard set): the same facts in other shapes
+
+HARD_CAB = """ROADRUNNER FLEET SVCS
+49, Dua Circle, Kochi
+Ph: 8728704555
+GSTIN/UIN : 32ZUJBU7684X6ZO
+11 Jul 2026  No.CB-32586
+towards cab hire from Orion Tech Park to Hotel.
+Booked at 20:42
+Journey began: 9:50 PM
+Dist 29.4 km  Wait 6 min
+Amt Payable INR874.OO"""
+
+HARD_HOTEL = """Sapphire Stays
+99/07, Hora, Chennai
+GSTIN: 33QTWEW6970G8ZP
+Inv: H-74344  Dt 2026-08-05  Room 605
+Arrival 03/08/2026 14:48
+Departure 05-Aug-2026 10:10
+Room tariff 1,801.79 x 2
+Sub Total 3,603.58
+CGST @6%  216.21
+Total Rs.   4000/-
+Checkout time 11 AM."""
+
+HARD_TRAIN = """E-RESERVATION SLIP
+RailConnect e-Ticket
+PNR 4759736918
+Train 15483 / RAIGANJ EXP
+Booked on Jun 2, 2026
+Date of Journey: 4th Aug '26
+Ref: PNR-4759736918
+GSTIN 07LVIKO4604G1ZF
+Class: AC 3 Tier   Coach B8 / Berth 40
+Ticket fare 2,029.50  Conv. fee 29.50
+Grand Ttl    2,059.00"""
+
+HARD_MEAL = """BAWARCHI EXPRESS
+86/80, Shetty Ganj, Kochi
+GST# 32RHIQB1881A3ZZ
+Receipt # M-78846 dated 12.07.2026 1415 Tbl 30
+Item                  Qty   Amt
+  Tea x2                1 x  144.61
+  Draught 500ml         1 x  558.36
+Sub Total 920.00
+NET PAYABLE Rs 966.OO"""
+
+
+def test_hard_cab_bill():
+    b = run(HARD_CAB)
+    assert b.category == Category.CAB
+    assert b.vendor == "ROADRUNNER FLEET SVCS"
+    assert b.bill_number == "CB-32586"
+    assert b.bill_date == date(2026, 7, 11)
+    assert b.bill_time == time(21, 50)  # the trip start, not the 20:42 booking time
+    assert (b.pickup, b.drop) == ("Orion Tech Park", "Hotel")
+    assert b.amount == Decimal("874.00")  # "874.OO": OCR wrote the letter O for zero
+    assert b.missing_fields == []
+
+
+def test_hard_hotel_nights_come_from_arrival_and_departure():
+    b = run(HARD_HOTEL)
+    assert b.category == Category.HOTEL
+    assert b.bill_date == date(2026, 8, 5)
+    assert b.nights == 2
+    assert b.amount == Decimal("4000")  # "4000/-", and not the Sub Total
+    assert b.bill_number == "H-74344"
+
+
+def test_hard_hotel_departure_is_not_taken_as_the_bill_date():
+    text = HARD_HOTEL.replace("Inv: H-74344  Dt 2026-08-05  Room 605", "Inv: H-74344  Room 605")
+    b = run(text)
+    assert b.bill_date is None and "bill_date" in b.missing_fields
+
+
+def test_hard_train_ignores_the_booking_date_and_reads_the_class_name():
+    b = run(HARD_TRAIN)
+    assert b.category == Category.TRAIN
+    assert b.vendor == "RailConnect e-Ticket"
+    assert b.bill_date == date(2026, 8, 4)  # Date of Journey, not "Booked on"
+    assert b.travel_class == "3A"
+    assert b.bill_number == "PNR-4759736918"
+    assert b.amount == Decimal("2059.00")
+
+
+def test_hard_meal_items_hide_alcohol_by_style_not_by_word():
+    b = run(HARD_MEAL)
+    assert b.category == Category.MEAL
+    assert b.bill_date == date(2026, 7, 12)
+    assert b.line_items == ["Tea x2", "Draught 500ml"]
+    assert b.gst_number == "32RHIQB1881A3ZZ"
+    assert b.amount == Decimal("966.00")
+
+
+@pytest.mark.parametrize(
+    "printed, expected",
+    [
+        ("2026-08-03", date(2026, 8, 3)),
+        ("03/08/2026", date(2026, 8, 3)),
+        ("03.08.2026", date(2026, 8, 3)),
+        ("2026/08/03", date(2026, 8, 3)),
+        ("03-Aug-2026", date(2026, 8, 3)),
+        ("3rd Aug '26", date(2026, 8, 3)),
+        ("Aug 3, 2026", date(2026, 8, 3)),
+        ("03-08-26", date(2026, 8, 3)),
+    ],
+)
+def test_every_printed_date_layout_is_read(printed, expected):
+    assert run(f"Spice Hut\nBill No: M-1\nDt {printed} 1415\nTotal: Rs 100").bill_date == expected
+
+
+def test_a_bare_date_that_starts_a_line_is_the_bill_date():
+    assert run("Spice Hut\n02/08/2026  No.CB-7\nTotal: Rs 100").bill_date == date(2026, 8, 2)
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["NET PAYABLE", "Amt Payable", "Bill Amount", "TOTAL (INR)", "Grand Ttl", "Total Rs."],
+)
+def test_other_total_labels(label):
+    assert run(f"Spice Hut\n{label}   Rs.525.00").amount == Decimal("525.00")
+
+
+def test_a_smudged_total_is_unclear():
+    b = run("Spice Hut\nBill No: M-1\nTOTAL (INR)  4#4.00")
+    assert b.amount is None and "amount_unclear" in b.missing_fields
+
+
+def test_amount_received_that_differs_from_the_total_is_two_totals():
+    b = run("Spice Hut\nGrand Ttl  Rs.525.00\nAmount received  Rs.640.00")
+    assert b.amount is None and "amount_unclear" in b.missing_fields
+
+
+def test_a_title_line_is_not_the_vendor():
+    b = run("TAX INVOICE\nPh: 9876543210\nBill No: M-1\nTotal: Rs 100")
+    assert b.vendor is None and "vendor" in b.missing_fields
+
+
+def test_uneven_spacing_does_not_change_the_vendor():
+    assert run("KIRAN  GARMENTS\nBill  No : R-1\nTotal: Rs 100").vendor == "KIRAN GARMENTS"
+
+
+@pytest.mark.parametrize(
+    "vendor, items",
+    [
+        ("Kiran Garments", ["Kurta set  1 x 659.95"]),
+        ("Sparkle Dry Cleaners", ["Dry clean - suit  1 x 300.00"]),
+        ("Galaxy Multiplex", ["Recliner x2  1 x 700.00"]),
+    ],
+)
+def test_non_travel_bills_are_other(vendor, items):
+    assert run("\n".join([vendor, "Bill No: R-1", *items, "Grand Ttl 100.00"])).category == (
+        Category.OTHER
+    )
+
+
+def test_llm_date_is_accepted_when_the_bill_prints_it_in_another_layout(monkeypatch):
+    # The model answers YYYY-MM-DD; the bill prints "4th Aug '26". Any printed layout grounds it.
+    text = "Spice Hut\nBill No: M-1\nTotal: Rs 100\nBilled 4th Aug '26"
+    monkeypatch.setattr(ex, "chat_json", lambda *a: {"bill_date": "2026-08-04"})
+    assert ex.extract(bill(text)).bill_date == date(2026, 8, 4)
+
+
+def test_llm_date_not_printed_on_the_bill_is_dropped(monkeypatch):
+    text = "Spice Hut\nBill No: M-1\nTotal: Rs 100\nBilled 4th Aug '26"
+    monkeypatch.setattr(ex, "chat_json", lambda *a: {"bill_date": "2026-08-05"})
+    assert ex.extract(bill(text)).bill_date is None
+
+
+def test_gstin_line_is_not_read_as_the_bill_number():
+    # "GST Reg No. 27..." carries a number after "No." too; the bill number is further down.
+    text = (
+        "SPICE GARDEN\n99/148, Thaman Street, Mumbai\nGST Reg No. 27DWKQW0186I2Z1\n"
+        "09/07/2026 No.M-74530 20.45 hrs Tbl 26\nItem Qty Amt\n  Pongal vada 1 x 448.57\n"
+        "Bill Amount 471/-"
+    )
+    b = run(text)
+    assert b.bill_number == "M-74530"
+    assert b.gst_number == "27DWKQW0186I2Z1"
+
+
+def test_room_and_table_numbers_are_not_bill_numbers():
+    assert run("Spice Hut\nRoom No. 12A\nTbl No. 5\nTotal: Rs 100").bill_number is None
+
+
+def test_house_number_in_the_address_is_not_the_bill_number():
+    text = (
+        "ZOOM MOBILITY PVT LTD\nH.No. 015, Dey Circle, Bengaluru\n2026/07/26 No.CB-4925\n"
+        "Amt Payable INR330.00"
+    )
+    assert run(text).bill_number == "CB-4925"

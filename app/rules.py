@@ -38,9 +38,19 @@ TRAIN_RANK = {"SL": 0, "CC": 0, "3A": 1, "2A": 2, "1A": 3}
 TRAIN_MAX_RANK = {"G1": 1, "G2": 1, "G3": 2, "G4": 3}
 
 GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
-HUB_RE = re.compile(r"airport|railway|junction|terminus|railway station", re.IGNORECASE)
+# Airports and railway stations as a cab bill prints them: "Kempegowda Airport", "Egmore Stn",
+# "ERS Jn", "KIA Terminal 2", "MAA Intl T1 - Departures". The policy says airport or railway
+# station, so a bus terminal or a bare "station" does not count.
+HUB_RE = re.compile(
+    r"airport|railway|junction|terminus|\bstn\b|\bjn\b|(?<!bus )\bterminal\b|\bintl\b"
+    r"|\binternational\b|\bdepartures?\b|\barrivals?\b|\bT[1-4]\b",
+    re.IGNORECASE,
+)
 ALCOHOL_RE = re.compile(
-    r"\b(beer|wine|whisky|whiskey|vodka|rum|gin|brandy|cocktail|liquor|champagne)s?\b", re.I
+    r"\b(beer|wine|whisky|whiskey|vodka|rum|gin|brandy|cocktail|liquor|champagne|lager|draught"
+    r"|scotch|bourbon|tequila|breezer)s?\b"
+    r"|\bsingle\s+malt\b|\bhouse\s+(?:red|white)\b|\bliit\b|\blong\s+island\b",
+    re.I,
 )
 # Words that might be alcohol; a human or the LLM has to look at them.
 AMBIGUOUS_ALCOHOL_RE = re.compile(

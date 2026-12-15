@@ -59,8 +59,12 @@ def test_extracted_amount_must_be_positive():
 @pytest.mark.parametrize("rule_id", ["R0", "R1.1", "R2.1", "R12.3"])
 def test_valid_rule_ids(rule_id):
     Decision(
-        claim_id="C1", decision="APPROVE", rule_id=rule_id,
-        reason="ok", policy_version="v1", model_version="m1",
+        claim_id="C1",
+        decision="APPROVE",
+        rule_id=rule_id,
+        reason="ok",
+        policy_version="v1",
+        model_version="m1",
     )
 
 
@@ -68,8 +72,12 @@ def test_valid_rule_ids(rule_id):
 def test_invalid_rule_ids(rule_id):
     with pytest.raises(ValidationError):
         Decision(
-            claim_id="C1", decision="APPROVE", rule_id=rule_id,
-            reason="ok", policy_version="v1", model_version="m1",
+            claim_id="C1",
+            decision="APPROVE",
+            rule_id=rule_id,
+            reason="ok",
+            policy_version="v1",
+            model_version="m1",
         )
 
 

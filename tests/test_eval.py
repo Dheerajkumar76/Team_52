@@ -41,16 +41,18 @@ def test_keyword_baseline_rules():
         "NEEDS_INFO",
         "R3.2",
     )
-    assert classify_claim_keywords(
-        {"bills": [{"raw_text": "Uber Cab 21:30 Airport Rs 600"}]}
-    ) == ("APPROVE", "R0")
+    assert classify_claim_keywords({"bills": [{"raw_text": "Uber Cab 21:30 Airport Rs 600"}]}) == (
+        "APPROVE",
+        "R0",
+    )
     assert classify_claim_keywords({"bills": [{"raw_text": "Hotel Taj Stay Rs 3000"}]}) == (
         "NEEDS_INFO",
         "R4.3",
     )
-    assert classify_claim_keywords(
-        {"bills": [{"raw_text": "Saravana Bhavan Meal Rs 350"}]}
-    ) == ("APPROVE", "R0")
+    assert classify_claim_keywords({"bills": [{"raw_text": "Saravana Bhavan Meal Rs 350"}]}) == (
+        "APPROVE",
+        "R0",
+    )
 
 
 def test_keyword_baseline_predict_and_write(tmp_path: Path):

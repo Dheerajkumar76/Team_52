@@ -73,8 +73,17 @@ def save_extraction(conn: psycopg.Connection, bill: ExtractedBill) -> str | None
                           category = %s, gst_number = %s, extracted = %s, missing_fields = %s,
                           duplicate_of = NULL
                    WHERE bill_id = %s""",
-                (bill.vendor, bill.bill_number, bill.bill_date, bill.amount, category,
-                 bill.gst_number, extracted, bill.missing_fields, bill.bill_id),
+                (
+                    bill.vendor,
+                    bill.bill_number,
+                    bill.bill_date,
+                    bill.amount,
+                    category,
+                    bill.gst_number,
+                    extracted,
+                    bill.missing_fields,
+                    bill.bill_id,
+                ),
             )
         return None
     except psycopg.errors.UniqueViolation:
@@ -130,6 +139,9 @@ def save_decision(conn: psycopg.Connection, decision: Decision, detail: dict | N
         )
         conn.execute(
             "INSERT INTO audit_log (claim_id, event, detail) VALUES (%s, %s, %s)",
-            (decision.claim_id, "decided",
-             Jsonb({**decision.model_dump(mode="json"), **(detail or {})})),
+            (
+                decision.claim_id,
+                "decided",
+                Jsonb({**decision.model_dump(mode="json"), **(detail or {})}),
+            ),
         )

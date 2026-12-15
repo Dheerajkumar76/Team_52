@@ -1,11 +1,14 @@
 """Run the decision engine over a set of claims and write claim_id,decision,rule_id to CSV.
 
     python -m scripts.predict --split dev                  # tune on this
+    python -m scripts.predict --set hard --split dev       # the hard set, dev part
     python -m scripts.predict --split test --final         # once, at the very end
+    python -m scripts.predict --set hard --split test --final
 
-The sealed test set (data/labels/test.csv) is refused unless --final is given, so nobody runs
-it by accident while tuning. Claims come from data/raw/claims.jsonl (made by
-scripts/generate_data.py); the split decides which claim IDs are run.
+A sealed test set (data/labels/test.csv, hard_test.csv) is refused unless --final is given, so
+nobody runs it by accident while tuning. Claims come from data/raw/claims.jsonl (main set,
+scripts/generate_data.py) or data/raw_hard/claims.jsonl (scripts/generate_hard.py); the split
+decides which claim IDs are run.
 
 Options:
     --no-db     skip PostgreSQL: the duplicate (R1.5) and daily meal cap (R2.1) checks then only
@@ -29,14 +32,10 @@ from app.decide import decide
 from app.schemas import PREDICTION_COLUMNS, ClaimInput
 
 ROOT = Path(__file__).resolve().parent.parent
-CLAIMS_PATH = ROOT / "data" / "raw" / "claims.jsonl"
-LABELS = {
-    "dev": ROOT / "data" / "labels" / "dev.csv",
-    "test": ROOT / "data" / "labels" / "test.csv",
-}
-OUTPUT = {
-    "dev": ROOT / "predictions" / "dev_predictions.csv",
-    "test": ROOT / "predictions" / "test_predictions.csv",
+# Per set: where its claims are, and the file prefix of its labels and predictions.
+SETS = {
+    "main": {"claims": ROOT / "data" / "raw" / "claims.jsonl", "prefix": ""},
+    "hard": {"claims": ROOT / "data" / "raw_hard" / "claims.jsonl", "prefix": "hard_"},
 }
 
 log = logging.getLogger("predict")
@@ -76,9 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
+    parser.add_argument("--set", choices=sorted(SETS), default="main", dest="data_set")
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--final", action="store_true", help="required to run the sealed test set")
-    parser.add_argument("--claims", type=Path, default=CLAIMS_PATH)
+    parser.add_argument("--claims", type=Path, default=None, help="default: the set's claims.jsonl")
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--no-db", action="store_true")
     parser.add_argument("--no-llm", action="store_true")
@@ -92,7 +92,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-    claims = load_claims(args.claims, read_ids(LABELS[args.split]))
+    cfg = SETS[args.data_set]
+    labels_path = ROOT / "data" / "labels" / f"{cfg['prefix']}{args.split}.csv"
+    claims = load_claims(args.claims or cfg["claims"], read_ids(labels_path))
     rows: list[tuple[str, str, str]] = []
     with nullcontext() if args.no_db else get_conn() as conn:
         for claim in claims:
@@ -108,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
                 decision.reason,
             )
 
-    output = args.output or OUTPUT[args.split]
+    output = args.output or ROOT / "predictions" / f"{cfg['prefix']}{args.split}_predictions.csv"
     write_predictions(output, rows)
     print(f"wrote {len(rows)} predictions to {output}")
     print("decisions:", dict(Counter(r[1] for r in rows)))

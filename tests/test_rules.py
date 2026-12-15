@@ -332,3 +332,38 @@ def test_evaluate_results_are_in_rule_order():
     results = rules.evaluate(make_claim(), [make_bill()])
     keys = [rules.rule_sort_key(r.rule_id) for r in results]
     assert keys == sorted(keys)
+
+
+# ---- hubs and drinks as the hard set prints them
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "KIA Terminal 2",
+        "ERS Jn",
+        "Chennai Egmore Stn",
+        "MAA Intl T1 - Departures",
+        "BOM T2 Dep Level",
+    ],
+)
+def test_r3_1_abbreviated_hubs_count_as_airport_or_station(place):
+    bill = cab(bill_time=time(9, 0), pickup="Orion Tech Park", drop=place)
+    assert rules.check_r3_1(make_claim(), bill).status == Status.PASS
+
+
+@pytest.mark.parametrize("place", ["Bus Terminal", "Station Road", "Brigade Rd"])
+def test_r3_1_a_bus_terminal_or_a_road_is_not_a_hub(place):
+    bill = cab(bill_time=time(9, 0), pickup="Orion Tech Park", drop=place)
+    assert rules.check_r3_1(make_claim(), bill).status == Status.FAIL
+
+
+@pytest.mark.parametrize("item", ["LIIT", "House red (glass)", "Single malt 30ml", "Breezer"])
+def test_r2_2_drinks_named_by_style_are_alcohol(item):
+    bill = make_bill(line_items=["Veg meals", item])
+    assert rules.check_r2_2(make_claim(), bill).status == Status.FAIL
+
+
+def test_r2_2_malted_milk_is_not_alcohol():
+    bill = make_bill(line_items=["Malted milk", "Red chilli chutney"])
+    assert rules.check_r2_2(make_claim(), bill).status == Status.PASS

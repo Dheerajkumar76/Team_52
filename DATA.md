@@ -75,6 +75,68 @@ confirms the regenerated test claims are unchanged, and the script refuses to ov
 the manifest without `--force`. Tune on the dev set only. The test set is run once, at
 the end.
 
+## The hard held-out set
+
+The main bills come from a few fixed templates, so rules plus regex scored 100% on them with
+no LLM. The hard set keeps the same policy, scenarios and oracle but changes how bills look.
+
+```bash
+python -m scripts.generate_data                 # first: the hard set reuses its employees and history
+python -m scripts.generate_hard                 # seed 2027: 80 claims, 364 bills -> data/raw_hard/
+python -m scripts.split --set hard              # 30 dev / 50 sealed test; own manifest
+python -m scripts.split --set hard --verify     # checks the sealed test claims match the manifest
+python -m scripts.load                          # loads data/raw_hard/ next to the main set
+```
+
+| Set | Claims | APPROVE | REJECT | NEEDS_INFO |
+| --- | --- | --- | --- | --- |
+| Hard dev (`data/labels/hard_dev.csv`) | 30 | 14 | 11 | 5 |
+| Sealed hard test (`data/labels/hard_test.csv`) | 50 | 23 | 18 | 9 |
+
+`data/raw_hard/` is gitignored; `hard_dev.csv`, `hard_test.csv` and
+`data/splits/hard_split_manifest.json` are committed. About 40% of bills are PDF only. The
+policy oracle labels it as before; `has_alcohol` and `at_transport_hub` are set from the
+generator's own item and place lists, because the oracle's keyword checks cannot read
+"LIIT" or "KIA Terminal 2".
+
+What is harder:
+
+- Free-form layouts: itemised tables with CGST/SGST and round-off, "received with thanks"
+  receipts with the amount in words, one-line POS slips, train e-reservation slips.
+- Distractor numbers: subtotals, pre-tax room tariff, booking time vs trip start time,
+  booking date vs journey date, phone, table, PNR and train numbers.
+- Dates in eight layouts (`03.08.2026`, `3rd Aug '26`, `Aug 3, 2026`, `2026/08/03` ...), often
+  inside a "Bill No ... Dt ..." line instead of a `Date:` line.
+- Totals under other labels (`NET PAYABLE`, `Grand Ttl`, `TOTAL (INR)`), as `1055/-`, and with
+  OCR noise (`874.OO`, uneven spacing, upper-case headers). An unreadable total uses `#`, `?` or `~`.
+- Categories never stated: "Hotel Ramya" is a restaurant, "Sapphire Stays" is a hotel.
+- Hubs without the words "airport" or "station" (`KIA Terminal 2`, `ERS Jn`); drinks named
+  by style only (`LIIT`, `Breezer`); hotel nights shown only as arrival and departure dates.
+
+Tune on `hard_dev.csv` and the main dev set only. The two sealed test sets are run once,
+at the end (`python -m scripts.predict --split test --final`, and with `--set hard`).
+
+| Engine (rules and regex, no LLM) | Main dev | Main test | Hard dev | Hard test |
+| --- | --- | --- | --- | --- |
+| Before the extractor changes | 100% (90/90) | not run | 16.7% (5/30) | not run |
+| After | 100% (90/90) | 100% (40/40) | 100% (30/30) | 100% (50/50) |
+
+Why it was low: every claim became NEEDS_INFO because dates were read only from a `Date:`
+line, totals only under five labels, and categories only from labelled lines. The fix reads a
+date wherever it is printed and takes it as the bill date only when labelled or leading
+(never "Booked on", "Arrival" or "Departure"), accepts the other total labels and amount
+shapes, infers the category from layout, and lets the LLM date check accept any printed layout.
+
+Caveat: dev and test share one generator and one vocabulary, so 100% on hard test shows the
+engine handles that generator's layout noise, not unseen vocabulary. As an extra check, the
+generator was run with seeds 11 to 30 (1,600 claims, never used for tuning) and the engine run
+without the database. The first pass found two real extraction bugs, both fixed and covered by
+tests: a `GST Reg No. 27...` line and an address `H.No. 015` were read as the bill number, so two
+copies of one bill no longer matched as duplicates. After the fixes, every remaining miss is a
+claim whose true answer is R2.1 from the base history table, which that run cannot see.
+
+The sealed tests were run once, before those two bill-number fixes, and have not been re-run.
+
 ## Known gaps and biases
 
 - Bills are clean text or text PDFs. There are no scanned images, handwriting or OCR noise.

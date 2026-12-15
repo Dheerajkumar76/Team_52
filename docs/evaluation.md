@@ -21,16 +21,23 @@ Owner: Member 3.
 
 ## Current Results
 
-> **Status**: The evaluation harness (`eval/evaluate.py` and `eval/baseline.py`) is implemented and verified with unit tests (`tests/test_eval.py`). End-to-end dev and sealed-test numbers will be recorded here once Member 1's generated dataset/labels (`data/labels/dev.csv`) and Member 2's decision engine (`app/decide.py`, `scripts/predict.py`) are merged.
+> **Status**: Dev and sealed-test numbers below. The engine ran rules and regex only
+> (`--no-llm`), with PostgreSQL for the duplicate and daily-meal-cap checks. Each sealed test was
+> run once, after tuning on the dev sets only, and before two small bill-number fixes found on
+> fresh generator seeds (see DATA.md); they have not been re-run. Both sets are synthetic and share
+> one generator.
 
-### Summary Table (to be populated after dev/test run)
+### Summary Table
 
 | System | Split | Decision Accuracy | Rule-ID Accuracy |
 | --- | --- | --- | --- |
-| Baseline (`majority`) | dev | TBD | TBD |
-| Baseline (`keyword`) | dev | TBD | TBD |
-| Full Engine | dev | TBD | TBD |
-| Full Engine | test (sealed) | TBD | TBD |
+| Baseline (`majority`) | main dev | 43.33% (39/90) | 43.33% (39/90) |
+| Baseline (`keyword`) | main dev | 36.67% (33/90) | 23.33% (21/90) |
+| Full Engine | main dev | 100% (90/90) | 100% (90/90) |
+| Full Engine | main test (sealed) | 100% (40/40) | 100% (40/40) |
+| Full Engine, before extractor fixes | hard dev | 16.67% (5/30) | 6.67% (2/30) |
+| Full Engine | hard dev | 100% (30/30) | 100% (30/30) |
+| Full Engine | hard test (sealed) | 100% (50/50) | 100% (50/50) |
 
 ### Commands to Reproduce
 
@@ -39,10 +46,31 @@ Owner: Member 3.
 python -m eval.baseline --mode majority --labels data/labels/dev.csv --output predictions/baseline_dev.csv
 python -m eval.evaluate --labels data/labels/dev.csv --predictions predictions/baseline_dev.csv
 
-# 2. Full engine on dev (once scripts/predict.py lands)
+# 2. Full engine on dev, then the hard dev set
+python -m scripts.predict --split dev --no-llm
 python -m eval.evaluate --labels data/labels/dev.csv --predictions predictions/dev_predictions.csv
+python -m scripts.predict --set hard --split dev --no-llm
+python -m eval.evaluate --labels data/labels/hard_dev.csv --predictions predictions/hard_dev_predictions.csv
+
+# 3. Sealed tests: once, at the end
+python -m scripts.predict --split test --final --no-llm
+python -m scripts.predict --set hard --split test --final --no-llm
 ```
 
 ## Error Analysis
 
-Once the full engine runs on `dev`, list the 5–10 worst errors here categorized by root cause (`extraction`, `rule`, `retrieval`, or `LLM`) and the fix applied before the final sealed-test run.
+Hard dev, before the fix: all 30 claims came out NEEDS_INFO, so the cause was extraction. On
+137 bills the regex found no date on 132, no category on 107, no bill number on 76, no GSTIN
+on 72 and no total on 74 (40 missing, 34 flagged unclear).
+
+| Root cause | Example on a hard bill | Fix in `app/extract.py` or `app/rules.py` |
+| --- | --- | --- |
+| extraction: date only from a `Date:` line | `Inv: M-1  Dt 13-Jul-2026`, `4th Aug '26` | find a date anywhere in 8 layouts; bill date = labelled or line-leading, never booked, arrival or departure |
+| extraction: total labels and shapes | `NET PAYABLE Rs.525.OO`, `Grand Ttl`, `1055/-` | more labels, `/-`, and O accepted for 0 |
+| extraction: other layouts | `No.CB-32586`, `GST#`, `Pick-up at: 21.35 hrs`, `cab hire from X to Y` | one pattern per layout |
+| extraction: category never stated | restaurant "Hotel Ramya"; "Sapphire Stays" | infer from layout (`Tbl`, `Room`, `PNR`, `Dist km`) and a wider non-travel keyword list |
+| extraction: train class names | `AC 3 Tier`, `SECOND AC` | mapped to SL, CC, 3A, 2A, 1A |
+| extraction: vendor | `TAX INVOICE` header, uneven spacing | skip title lines, collapse spaces |
+| extraction: LLM date check | model says `2026-08-04`, bill prints `4th Aug '26` | grounded against every printed date, not a fixed list of formats |
+| rule: hubs | `KIA Terminal 2`, `ERS Jn`, `Egmore Stn` | R3.1 hub pattern (a bus terminal or "Station Road" still is not a hub) |
+| rule: alcohol | `LIIT`, `House red`, `Single malt`, `Breezer` | R2.2 pattern |
