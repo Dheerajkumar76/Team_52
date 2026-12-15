@@ -44,8 +44,8 @@ Submits a travel expense claim (`ClaimInput`) to `decide(claim, conn=conn)` and 
 **Request Body (`ClaimInput`)**
 ```json
 {
-  "claim_id": "C0001",
-  "employee_id": "E001",
+  "claim_id": "DEMO-1",
+  "employee_id": "E0001",
   "grade": "G2",
   "trip_purpose": "Client visit, Chennai",
   "travel_start": "2026-11-03",
@@ -54,23 +54,23 @@ Submits a travel expense claim (`ClaimInput`) to `decide(claim, conn=conn)` and 
   "prior_approval_id": null,
   "bills": [
     {
-      "bill_id": "B0001",
-      "raw_text": "Saravana Bhavan | Date: 2026-11-03 | Total: Rs 450",
+      "bill_id": "DEMO-B1",
+      "raw_text": "Kaveri Mess\nBill No: M-1001\nDate: 03/11/2026\nItems:\n  Veg meals\n  Beer 650ml\nTOTAL: Rs 450.00",
       "pdf_path": null
     }
   ]
 }
 ```
 
-**Response (`200 OK`, `Decision`)**
+**Response (`200 OK`, `Decision`)**, produced by sending exactly the request above (no database):
 ```json
 {
-  "claim_id": "C0001",
-  "decision": "NEEDS_INFO",
-  "rule_id": "R1.1",
-  "reason": "Stub decision: the decision engine is not implemented yet.",
+  "claim_id": "DEMO-1",
+  "decision": "REJECT",
+  "rule_id": "R2.2",
+  "reason": "bill DEMO-B1 includes an alcoholic item: Beer 650ml",
   "policy_version": "2026.12-v1",
-  "model_version": "stub-dev"
+  "model_version": "dev"
 }
 ```
 

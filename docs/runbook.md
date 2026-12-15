@@ -83,6 +83,6 @@ The `Dockerfile` builds a self-contained image exposing port `8000`. To deploy o
 
 ## 7. Troubleshooting
 
-- **`DATABASE_URL is not set` / `503` on `GET /claims/{id}`**: Ensure `.env` exists and `DATABASE_URL` is exported. Note that `POST /claims` still runs without a DB connection when `decide()` does not require DB access (such as the stub), but `GET /claims/{id}` requires PostgreSQL.
+- **`DATABASE_URL is not set` / `503` on `GET /claims/{id}`**: Ensure `.env` exists and `DATABASE_URL` is exported. `POST /claims` still decides without a DB connection, but then the duplicate (R1.5) and daily meal cap (R2.1) checks only see the claim's own bills; `GET /claims/{id}` requires PostgreSQL.
 - **Port 5432 or 8000 already in use**: Change `POSTGRES_PORT` in `.env` or stop conflicting local Postgres/Uvicorn processes.
 - **Schema changes not reflected in Docker Postgres**: `docker-entrypoint-initdb.d` only runs on an empty volume. Run `docker compose down -v && docker compose up -d db`.
