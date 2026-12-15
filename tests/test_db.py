@@ -18,7 +18,7 @@ from psycopg.rows import dict_row  # noqa: E402
 
 from app import repository  # noqa: E402
 from app.schemas import Decision, ExtractedBill  # noqa: E402
-from scripts.load import RAW, apply_schema, load_all  # noqa: E402
+from scripts.load import HARD, RAW, apply_schema, load_all  # noqa: E402
 
 TEST_URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL is not set")
@@ -44,8 +44,12 @@ def conn():
 
 def extracted(bill_id, amount="400", bill_number="M-1", category="meal"):
     return ExtractedBill(
-        bill_id=bill_id, vendor="Kaveri Mess", bill_number=bill_number,
-        bill_date=date(2026, 11, 3), amount=Decimal(amount), category=category,
+        bill_id=bill_id,
+        vendor="Kaveri Mess",
+        bill_number=bill_number,
+        bill_date=date(2026, 11, 3),
+        amount=Decimal(amount),
+        category=category,
     )
 
 
@@ -109,11 +113,18 @@ def test_history_duplicate_lookup(conn):
 
 
 def test_save_decision_replaces_decision_and_keeps_audit_history(conn):
-    first = Decision(claim_id="C1", decision="NEEDS_INFO", rule_id="R1.1", reason="r",
-                     policy_version="v1", model_version="m1")
+    first = Decision(
+        claim_id="C1",
+        decision="NEEDS_INFO",
+        rule_id="R1.1",
+        reason="r",
+        policy_version="v1",
+        model_version="m1",
+    )
     repository.save_decision(conn, first)
-    repository.save_decision(conn, first.model_copy(update={"decision": "APPROVE",
-                                                             "rule_id": "R0"}))
+    repository.save_decision(
+        conn, first.model_copy(update={"decision": "APPROVE", "rule_id": "R0"})
+    )
     rows = conn.execute("SELECT decision, rule_id FROM decisions").fetchall()
     assert rows == [{"decision": "APPROVE", "rule_id": "R0"}]
     assert conn.execute("SELECT COUNT(*) AS n FROM audit_log").fetchone()["n"] == 2
@@ -130,6 +141,13 @@ def test_loader_loads_everything_and_can_run_twice(conn):
     first = load_all(conn)
     second = load_all(conn)
     assert first == second
-    assert first["claims"] == 130 and first["claims_history"] >= 50_000
+    assert first["claims"] >= 130 and first["claims_history"] >= 50_000
     pdf_only = conn.execute("SELECT COUNT(*) AS n FROM bills WHERE raw_text IS NULL").fetchone()
     assert pdf_only["n"] > 0
+
+
+@pytest.mark.skipif(not (HARD / "claims.jsonl").exists(), reason="run scripts.generate_hard first")
+def test_loader_includes_the_hard_set(conn):
+    counts = load_all(conn)
+    hard = conn.execute("SELECT COUNT(*) AS n FROM claims WHERE claim_id LIKE 'H%%'").fetchone()
+    assert hard["n"] == 80 and counts["claims"] == 210

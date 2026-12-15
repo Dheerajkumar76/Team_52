@@ -208,3 +208,15 @@ def test_uncovered_expense_is_rejected():
         amount=D("300"),
     )
     assert label(claim(other)) == ("REJECT", "R6.1")
+
+
+def test_hard_set_truth_overrides_the_keyword_checks():
+    drink = meal(line_items=["LIIT"])  # no keyword the oracle knows
+    assert label(claim(drink)) == ("APPROVE", "R0")
+    drink.has_alcohol = True
+    assert label(claim(drink)) == ("REJECT", "R2.2")
+
+    to_hub = cab(start=time(10, 0), drop="KIA Terminal 2")  # no "airport" in the name
+    assert label(claim(to_hub)) == ("REJECT", "R3.1")
+    to_hub.at_transport_hub = True
+    assert label(claim(to_hub)) == ("APPROVE", "R0")
