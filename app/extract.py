@@ -22,6 +22,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 
 from app.llm import LLMUnavailable, chat_json
+from app.patterns import parse_date_loose, tolerant_fill
 from app.schemas import BillInput, Category, ExtractedBill
 
 log = logging.getLogger(__name__)
@@ -259,12 +260,14 @@ def _grounded(value, text: str, kind: str):
     if kind == "text":
         return str(value).strip() if str(value).strip().lower() in text.lower() else None
     if kind == "date":
-        parsed = parse_date(str(value))
+        parsed = parse_date(str(value)) or parse_date_loose(str(value))
         if not parsed:
             return None
-        printed = {parsed.strftime(fmt) for fmt in DATE_FORMATS}
-        printed |= {p.lstrip("0") for p in printed}  # "3 Nov 2026" for "03 Nov 2026"
-        return parsed if any(p in text for p in printed) else None
+        # Grounded if some date printed on the bill, in any format, is the same day.
+        from app.patterns import DATE_TOKEN
+
+        printed = {parse_date_loose(token) for token in DATE_TOKEN.findall(text)}
+        return parsed if parsed in printed else None
     if kind == "amount":
         try:
             amount = Decimal(str(value).replace(",", "")).quantize(Decimal("0.01"))
@@ -356,6 +359,7 @@ def extract(bill: BillInput, use_llm: bool = True) -> ExtractedBill:
             missing_fields=["vendor", "bill_date", "amount", "unreadable"],
         )
     result = regex_extract(bill.bill_id, text)
+    result = tolerant_fill(result, text)  # real-world layouts the labelled regex misses
     if use_llm:
         result = llm_fill(result, text)
     return finalise(result)
