@@ -1,37 +1,63 @@
-# Architecture
+# Architecture: from bill to decision
 
-This document describes the end-to-end Expense Claim Checker pipeline and how the three layers meet through the shared contracts in [`app/schemas.py`](../app/schemas.py).
+Owners: Member 2 (engine), Member 3 (API and observability).
 
-## Pipeline Overview
-
-```text
-ClaimInput (JSON / FastAPI POST /claims)
-  │
-  ▼
-app/main.py (FastAPI)
-  ├── Input validation (Pydantic ClaimInput -> 422 on bad dates, empty bills, unknown grade)
-  ├── DB dependency (app/db.py get_conn() -> yields psycopg Connection or None)
-  └── Calls decide(claim, conn=conn)
-        │
-        ▼
-      app/decide.py (Decision Engine - Member 2)
-        ├── 1. Extract fields per bill (app/extract.py: regex first, LLM JSON fallback)
-        ├── 2. Deterministic rules (app/rules.py + PostgreSQL queries for R1.5 & R2.1)
-        ├── 3. Policy retrieval (app/retrieve.py: rule chunks from policy/policy.md)
-        └── 4. LLM judgement fallback (app/llm.py: only when rules cannot settle)
-        │
-        ▼
-      Decision (claim_id, decision, rule_id, reason, policy_version, model_version)
-  │
-  ▼
-Structured JSON log + HTTP 200 response
+```
+ClaimInput ──► extract() per bill ──► rules.evaluate() ──► combine() ──► Decision
+               regex, then LLM        deterministic         policy order     │
+               for gaps only          + SQL for history          │           ▼
+                                                          rules UNKNOWN?   decisions + audit_log
+                                                                 │         (if a DB connection is given)
+                                                                 ▼
+                                                    retrieve() rules ──► LLM judge
 ```
 
-## Why Rules vs. LLM
+## Each step: rule or LLM, and why
 
-- **Deterministic rules for arithmetic, dates, and cross-claim checks**: Rules such as date bounds (`R1.3`, `R1.4`), daily meal caps (`R2.1`), hotel per-night caps (`R4.1`, `R4.2`), cab time/amount caps (`R3.1`, `R3.3`), train class by grade (`R5.1`), and duplicate bills (`R1.5`) are exact and reproducible in Python + PostgreSQL. Using an LLM for arithmetic or cross-claim sums would be slower, costlier, and error-prone.
-- **SQL for cross-claim state**: `db/schema.sql` enforces duplicate detection via the `bills_no_duplicates` unique index on `(vendor, bill_number, bill_date, amount)` and computes daily meal totals via the `employee_daily_meal_totals` view (`SUM(amount) OVER ...` / `GROUP BY`).
-- **LLM only for messy extraction and edge-case judgement**: Regex handles clean structured fields first; the LLM is reserved for unstructured/handwritten bill text and ambiguous cases that deterministic rules cannot settle.
+| Step | Module | Rule or LLM | Why |
+| --- | --- | --- | --- |
+| Read PDF text | `app/extract.py` | code (pdfplumber) | Bills in the data are text PDFs. |
+| Pull clean fields (vendor, date, total, GSTIN, bill number, time, class, nights) | `app/extract.py` | regex | Labelled fields are exact; regex is free, instant and reproducible. |
+| Fill a critical field regex missed | `app/extract.py`, `app/llm.py` | LLM, only here | Messy layouts. Every value must appear on the bill text or it is dropped, so a missing field stays missing (`missing_fields`) instead of being invented. |
+| Totals that clash or cannot be read | `app/extract.py` | code | Two different totals are never averaged or guessed: `amount_unclear` leads to R1.6. |
+| Policy rules R1.x to R6.x | `app/rules.py` | code | Pure arithmetic and comparisons; the answer must be the same every run. |
+| Duplicates (R1.5), daily meal cap (R2.1) | `app/rules.py` | SQL | Needs history and other claims; done in PostgreSQL, not in Python loops. |
+| Decision order | `app/decide.py` `combine()` | code | Fixed by the policy: R1.5 REJECT, then NEEDS_INFO, then REJECT (lowest rule), else APPROVE R0. |
+| Cases a rule marks UNKNOWN | `app/decide.py` `judge()` | LLM + retrieval | Judgement calls (an item that may be alcohol, an unrecognised train class, an unclassifiable bill). Only the retrieved rules are shown, and the answer must name an existing rule ID. |
+| Reason text | `app/decide.py` | code (templates); LLM only for judged cases | Rule-settled decisions use templates tied to the facts found, so they are reproducible. A case settled by the LLM carries the model's one-line reason (cached, temperature 0). |
+
+## Failure behaviour
+
+- No API key, 429 on both providers, or invalid JSON: the field stays missing, or the claim becomes
+  NEEDS_INFO citing the unsettled rule. The engine never crashes and never guesses.
+- Database not reachable: pass `conn=None`; R1.5 then only sees duplicates inside the claim and R2.1
+  only sums the claim itself (weaker; `scripts/predict.py --no-db` does exactly this).
+- Storing a decision fails: logged, decision still returned.
+
+## Cross-claim queries
+
+`seen_before_sql` and `past_meal_total_sql` in `app/rules.py` read `claims_history` and the `bills` of
+claims submitted earlier (`submitted_on`, then `claim_id`, so a claim never counts itself or later
+claims). Vendor and bill number are compared case-insensitively because bills print upper-case names.
+
+## Adding a rule (kickoff changes)
+
+Write `check_rX_Y(claim, bill) -> RuleResult` (or a claim-level function returning a list), append it
+to `BILL_RULES` or `CLAIM_RULES` in `app/rules.py`, add it to `NEEDS_INFO_RULES` in `app/decide.py`
+if it means "missing information", add a test in `tests/test_rules.py`, and update the policy so
+retrieval can find it. If the rule needs a new bill field, add it to `ExtractedBill` and `regex_extract`.
+
+## Retrieval
+
+`app/retrieve.py` splits `policy/policy.md` into one chunk per rule and ranks them with PostgreSQL
+full-text search (token overlap when there is no connection). A category lookup would be enough for
+standard bills; retrieval matters for expenses and wording nobody planned for. It is keyword matching,
+not meaning: a synonym absent from the policy will not be found.
+
+## Contract change
+
+`ExtractedBill` gained optional `pickup` and `drop` (needed for R3.1, airports and stations).
+`amount_unclear` is an extra value in `missing_fields`, separating R1.6 from R1.1.
 
 ## API & Observability (`app/main.py`)
 

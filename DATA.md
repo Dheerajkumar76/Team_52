@@ -75,10 +75,55 @@ confirms the regenerated test claims are unchanged, and the script refuses to ov
 the manifest without `--force`. Tune on the dev set only. The test set is run once, at
 the end.
 
+## The hard held-out set
+
+The main set turned out to be too easy. The decision engine scored 95–100% on it with
+rules and regular expressions alone, without a single LLM call, because every main bill
+comes from a few fixed templates. So a second set tests whether the engine can read
+bills it was not built around.
+
+```bash
+python -m scripts.generate_hard            # seed 2027: writes data/raw_hard/ (needs data/raw/ first)
+python -m scripts.split --set hard --verify
+```
+
+It uses the same policy, the same scenarios and the same labelling oracle, so labels
+follow exactly the same rules. Only the bills look different:
+
+| Main set | Hard set |
+| --- | --- |
+| One `Date:` line, four formats | Eight formats, half unusual (`15th Jul '26`, `Jul 15, 2026`, `03.11.2026`), inside reference lines |
+| One `TOTAL:` line | Itemised tables with CGST/SGST and subtotals; "received with thanks" receipts with the amount in words |
+| Vendor name says the category ("CityRide Cabs") | Category never stated: "Hotel Ramya" is a restaurant, "Sapphire Stays" a hotel |
+| Hubs say "Airport" or "Railway Station" | "KIA Terminal 2", "ERS Jn", "BOM T2 Dep Level" |
+| Beer and wine named plainly | Drinks by style only: "LIIT", "Breezer", "Draught 500ml" |
+| Nights or check-in/out labelled | Arrival/departure with times, "2N / 3D", plus a pre-tax room tariff that is not the per-night figure the policy uses |
+| Cab start time only | A booking time next to the trip start time; a booking date next to the journey date |
+| Clean text | `O` for `0` in about 20% of totals, uneven spacing; 40% PDF-only |
+
+80 claims (IDs `H0001`…), 364 bills, trips July to early September 2026. Trips overlap the
+history period, so a few claims break the daily meal cap because of a real past meal on
+the same day, not a planted one; the oracle labels them from the full history.
+
+| Set | Claims | APPROVE | REJECT | NEEDS_INFO |
+| --- | --- | --- | --- | --- |
+| Hard dev (`data/labels/hard_dev.csv`) | 30 | 14 | 11 | 5 |
+| Hard sealed test (`data/labels/hard_test.csv`) | 50 | 23 | 18 | 9 |
+
+The split is sealed in `data/splits/hard_split_manifest.json` the same way as the main one.
+
+How the difficulty was checked, honestly: before sealing, the rules-only engine (the
+`m2-engine` branch, no LLM, no database) was run on all 80 hard claims. It scored 17.5% on
+decisions, against 95.4% on the main set. A first version made every bill fail on the
+same two fields (bill number and date), which one regex fix would have solved, so the
+reference-line styles and date formats were varied once to spread the difficulty. The set
+was then frozen and sealed. The engine has not been tuned on it.
+
 ## Known gaps and biases
 
 - Bills are clean text or text PDFs. There are no scanned images, handwriting or OCR noise.
 - Bill layouts come from a small set of templates, so they are more regular than real bills.
+- The hard set is still synthetic: its layouts are more varied but still come from code, not real bills.
 - The test set is small (40 claims), and some rules (R2.2, R3.2, R4.2, R4.3) appear only in
   dev with seed 52. Test accuracy per rule is therefore not meaningful; overall accuracy is.
 - History is uniform over two years, with no seasonality and no per-employee spending patterns.
