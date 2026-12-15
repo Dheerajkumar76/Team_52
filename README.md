@@ -87,7 +87,20 @@ Full pipeline and the rule-or-LLM reason for each step: `docs/architecture.md`.
 
 ## Results
 
-The evaluation harness (`eval/evaluate.py`, `eval/baseline.py`) is ready and covered by `tests/test_eval.py`. Dev and sealed-test metrics will be populated in [`docs/evaluation.md`](docs/evaluation.md) once Member 1's generated labels and Member 2's decision engine are merged.
+No LLM calls; sealed test sets run once, after the engine was frozen. Details and error
+analysis: [`docs/evaluation.md`](docs/evaluation.md).
+
+| Set | Majority baseline | Engine |
+| --- | --- | --- |
+| Main test (40 claims, sealed) | 45.0% | **100.0%** |
+| Hard test (50 messier claims, sealed) | 46.0% | **98.0%** |
+
+The main set turned out too easy (regex alone scored 100%), so a harder held-out set was
+built (`DATA.md`). On it the first engine scored 16.7% on hard dev; a tolerant second
+extraction pass raised that to 100% on hard dev and 98% on the sealed hard test.
+
+No kickoff changes (new rules or a database change) were announced to the team. How a
+new rule would be added is described in `docs/architecture.md`, "Adding a rule".
 
 ## Data and database
 
