@@ -1,0 +1,29 @@
+-- Daily meal total for one employee (R2.1)
+-- before indexes, PostgreSQL 18.6, 50010 history rows
+-- parameters: ('E0065', datetime.date(2025, 12, 21))
+SELECT meal_total FROM employee_daily_meal_totals WHERE employee_id = %s AND meal_date = %s
+
+Subquery Scan on employee_daily_meal_totals  (cost=0.28..1517.36 rows=1 width=32) (actual time=9.200..9.210 rows=1.00 loops=1)
+  Buffers: shared hit=602
+  ->  GroupAggregate  (cost=0.28..1517.35 rows=1 width=50) (actual time=9.192..9.198 rows=1.00 loops=1)
+        Buffers: shared hit=602
+        ->  Append  (cost=0.28..1517.34 rows=2 width=20) (actual time=1.875..9.153 rows=4.00 loops=1)
+              Buffers: shared hit=602
+              ->  Nested Loop  (cost=0.28..42.15 rows=1 width=26) (actual time=0.028..0.031 rows=0.00 loops=1)
+                    Join Filter: (c.claim_id = b.claim_id)
+                    Buffers: shared hit=2
+                    ->  Index Scan using bills_no_duplicates on bills b  (cost=0.28..36.51 rows=1 width=26) (actual time=0.026..0.027 rows=0.00 loops=1)
+                          Index Cond: ((bill_date IS NOT NULL) AND (bill_date = '2025-12-21'::date) AND (amount IS NOT NULL))
+                          Filter: (category = 'meal'::text)
+                          Index Searches: 1
+                          Buffers: shared hit=2
+                    ->  Seq Scan on claims c  (cost=0.00..5.62 rows=1 width=12) (never executed)
+                          Filter: (employee_id = 'E0065'::text)
+              ->  Seq Scan on claims_history  (cost=0.00..1475.18 rows=1 width=15) (actual time=1.845..9.110 rows=4.00 loops=1)
+                    Filter: ((category = 'meal'::text) AND (employee_id = 'E0065'::text) AND (claim_date = '2025-12-21'::date))
+                    Rows Removed by Filter: 50006
+                    Buffers: shared hit=600
+Planning:
+  Buffers: shared hit=4
+Planning Time: 1.070 ms
+Execution Time: 9.327 ms

@@ -1,0 +1,15 @@
+-- One employee's past bills in a date range
+-- before indexes, PostgreSQL 18.6, 50010 history rows
+-- parameters: ('E0065', datetime.date(2026, 1, 1), datetime.date(2026, 3, 31))
+SELECT claim_date, vendor, amount, category FROM claims_history WHERE employee_id = %s AND claim_date BETWEEN %s AND %s ORDER BY claim_date
+
+Sort  (cost=1475.61..1475.66 rows=20 width=31) (actual time=5.738..5.741 rows=22.00 loops=1)
+  Sort Key: claim_date
+  Sort Method: quicksort  Memory: 26kB
+  Buffers: shared hit=600
+  ->  Seq Scan on claims_history  (cost=0.00..1475.18 rows=20 width=31) (actual time=0.382..5.682 rows=22.00 loops=1)
+        Filter: ((claim_date >= '2026-01-01'::date) AND (claim_date <= '2026-03-31'::date) AND (employee_id = 'E0065'::text))
+        Rows Removed by Filter: 49988
+        Buffers: shared hit=600
+Planning Time: 0.301 ms
+Execution Time: 5.807 ms
