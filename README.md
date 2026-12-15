@@ -24,6 +24,8 @@ pytest                            # run all tests
 ```bash
 python -m scripts.generate_data     # synthetic claims, bills, 50k history, labels (seed 52)
 python -m scripts.split --verify    # confirms the sealed test claims match the manifest
+python -m scripts.generate_hard     # the hard held-out set (messier bills), see DATA.md
+python -m scripts.split --set hard --verify
 ```
 
 ### Load the data into PostgreSQL
@@ -79,7 +81,7 @@ The evaluation harness (`eval/evaluate.py`, `eval/baseline.py`) is ready and cov
 
 - Data generation and the sealed split: see `DATA.md` (Member 1).
 - Schema: `db/schema.sql`. Rationale and index evidence: `docs/data-model.md` and
-  `docs/query-plans/` (TODO, Member 1).
+  `docs/query-plans/` (regenerate with `python -m scripts.explain_plans`).
 
 ## Repository layout
 

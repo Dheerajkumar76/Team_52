@@ -1,0 +1,15 @@
+-- Bills of one claim
+-- before indexes, PostgreSQL 18.6, 50010 history rows
+-- parameters: ('C0001',)
+SELECT bill_id, raw_text, pdf_path FROM bills WHERE claim_id = %s ORDER BY bill_id
+
+Sort  (cost=41.27..41.27 rows=4 width=264) (actual time=0.296..0.299 rows=4.00 loops=1)
+  Sort Key: bill_id
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=29
+  ->  Seq Scan on bills  (cost=0.00..41.23 rows=4 width=264) (actual time=0.053..0.251 rows=4.00 loops=1)
+        Filter: (claim_id = 'C0001'::text)
+        Rows Removed by Filter: 974
+        Buffers: shared hit=29
+Planning Time: 0.244 ms
+Execution Time: 0.347 ms

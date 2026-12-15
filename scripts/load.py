@@ -30,12 +30,13 @@ RAW = ROOT / "data" / "raw"
 HARD = ROOT / "data" / "raw_hard"  # optional: loaded too when scripts.generate_hard has run
 SCHEMA = ROOT / "db" / "schema.sql"
 MIGRATIONS = ROOT / "db" / "migrations"
+INDEXES = ROOT / "db" / "indexes.sql"
 
 DATA_TABLES = ["audit_log", "decisions", "bills", "claims", "claims_history", "employees"]
 
 
 def apply_schema(conn: psycopg.Connection, reset: bool = False) -> list[str]:
-    """Create the schema, then run every migration in file-name order."""
+    """Create the schema, run every migration in file-name order, then create the indexes."""
     if reset:
         conn.execute("DROP VIEW IF EXISTS employee_daily_meal_totals")
         for table in DATA_TABLES:
@@ -45,6 +46,7 @@ def apply_schema(conn: psycopg.Connection, reset: bool = False) -> list[str]:
     for path in sorted(MIGRATIONS.glob("*.sql")):
         conn.execute(path.read_text(encoding="utf-8"))
         applied.append(path.name)
+    conn.execute(INDEXES.read_text(encoding="utf-8"))
     return applied
 
 

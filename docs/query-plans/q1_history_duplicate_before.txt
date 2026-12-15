@@ -1,0 +1,13 @@
+-- Duplicate check against past bills (R1.5)
+-- before indexes, PostgreSQL 18.6, 50010 history rows
+-- parameters: ('Nila Call Taxi', 'M-NOT-CLAIMED', datetime.date(2026, 9, 15), Decimal('390.00'))
+SELECT history_id FROM claims_history WHERE vendor = %s AND bill_number = %s AND claim_date = %s AND amount = %s LIMIT 1
+
+Limit  (cost=0.00..1600.20 rows=1 width=8) (actual time=8.374..8.376 rows=0.00 loops=1)
+  Buffers: shared hit=600
+  ->  Seq Scan on claims_history  (cost=0.00..1600.20 rows=1 width=8) (actual time=8.372..8.373 rows=0.00 loops=1)
+        Filter: ((vendor = 'Nila Call Taxi'::text) AND (bill_number = 'M-NOT-CLAIMED'::text) AND (claim_date = '2026-09-15'::date) AND (amount = 390.00))
+        Rows Removed by Filter: 50010
+        Buffers: shared hit=600
+Planning Time: 0.143 ms
+Execution Time: 8.404 ms
