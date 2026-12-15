@@ -2,8 +2,10 @@
 
     python -m scripts.predict --split dev                  # tune on this
     python -m scripts.predict --split test --final         # once, at the very end
+    python -m scripts.predict --split hard_dev             # the hard set (DATA.md)
+    python -m scripts.predict --split hard_test --final    # once, at the very end
 
-The sealed test set (data/labels/test.csv) is refused unless --final is given, so nobody runs
+The sealed test sets (test, hard_test) are refused unless --final is given, so nobody runs
 it by accident while tuning. Claims come from data/raw/claims.jsonl (made by
 scripts/generate_data.py); the split decides which claim IDs are run.
 
@@ -30,14 +32,11 @@ from app.schemas import PREDICTION_COLUMNS, ClaimInput
 
 ROOT = Path(__file__).resolve().parent.parent
 CLAIMS_PATH = ROOT / "data" / "raw" / "claims.jsonl"
-LABELS = {
-    "dev": ROOT / "data" / "labels" / "dev.csv",
-    "test": ROOT / "data" / "labels" / "test.csv",
-}
-OUTPUT = {
-    "dev": ROOT / "predictions" / "dev_predictions.csv",
-    "test": ROOT / "predictions" / "test_predictions.csv",
-}
+HARD_CLAIMS_PATH = ROOT / "data" / "raw_hard" / "claims.jsonl"
+SPLITS = ["dev", "test", "hard_dev", "hard_test"]
+LABELS = {split: ROOT / "data" / "labels" / f"{split}.csv" for split in SPLITS}
+OUTPUT = {split: ROOT / "predictions" / f"{split}_predictions.csv" for split in SPLITS}
+SEALED = {"test", "hard_test"}
 
 log = logging.getLogger("predict")
 
@@ -76,15 +75,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--split", choices=["dev", "test"], default="dev")
+    parser.add_argument("--split", choices=SPLITS, default="dev")
     parser.add_argument("--final", action="store_true", help="required to run the sealed test set")
-    parser.add_argument("--claims", type=Path, default=CLAIMS_PATH)
+    parser.add_argument("--claims", type=Path, default=None, help="default: by split")
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--no-db", action="store_true")
     parser.add_argument("--no-llm", action="store_true")
     args = parser.parse_args(argv)
 
-    if args.split == "test" and not args.final:
+    if args.split in SEALED and not args.final:
         print(
             "The sealed test set is run once, at the end. Add --final if this is the final run.",
             file=sys.stderr,
@@ -92,7 +91,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-    claims = load_claims(args.claims, read_ids(LABELS[args.split]))
+    claims_path = args.claims or (
+        HARD_CLAIMS_PATH if args.split.startswith("hard") else CLAIMS_PATH
+    )
+    claims = load_claims(claims_path, read_ids(LABELS[args.split]))
     rows: list[tuple[str, str, str]] = []
     with nullcontext() if args.no_db else get_conn() as conn:
         for claim in claims:
