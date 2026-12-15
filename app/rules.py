@@ -38,13 +38,21 @@ TRAIN_RANK = {"SL": 0, "CC": 0, "3A": 1, "2A": 2, "1A": 3}
 TRAIN_MAX_RANK = {"G1": 1, "G2": 1, "G3": 2, "G4": 3}
 
 GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
-HUB_RE = re.compile(r"airport|railway|junction|terminus|railway station", re.IGNORECASE)
+# Airports and stations as bills print them: "Chennai Airport", "KIA Terminal 2", "BOM T2",
+# "COK Intl Arrivals", "Egmore Stn", "ERS Jn".
+HUB_RE = re.compile(
+    r"airport|railway|junction|terminus|station|terminal|\bT[1-3]\b|\bintl\b|international"
+    r"|arrivals?\b|departures?\b|\bstn\b|\bjn\b",
+    re.IGNORECASE,
+)
 ALCOHOL_RE = re.compile(
-    r"\b(beer|wine|whisky|whiskey|vodka|rum|gin|brandy|cocktail|liquor|champagne)s?\b", re.I
+    r"\b(beer|wine|whisky|whiskey|vodka|rum|gin|brandy|cocktail|liquor|champagne|lager|stout"
+    r"|draught beer|single malt|scotch|breezer|liit|long island|house red|house white)s?\b",
+    re.I,
 )
 # Words that might be alcohol; a human or the LLM has to look at them.
 AMBIGUOUS_ALCOHOL_RE = re.compile(
-    r"\b(brew|draught|draft|lager|stout|ale|toddy|feni|sangria|shots?|pint|spirits?)\b", re.I
+    r"\b(brew|draught|draft|ale|toddy|feni|sangria|shots?|pint|spirits?)\b", re.I
 )
 
 
@@ -170,8 +178,7 @@ def check_r2_2(claim: ClaimInput, bill: ExtractedBill) -> RuleResult:
 
 
 def check_r3_1(claim: ClaimInput, bill: ExtractedBill) -> RuleResult:
-    """R3.1: a local cab needs a trip start at 21:00 or later, or an airport or station at one "
-    "end."""
+    """R3.1: a local cab needs a trip start at 21:00 or later, or a hub at one end."""
     if bill.category != Category.CAB:
         return _ok("R3.1", bill, "not a cab bill")
     if bill.bill_time is None:
